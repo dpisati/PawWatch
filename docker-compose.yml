@@ -1,0 +1,20 @@
+version: '3.8'
+
+services:
+  pet-monitor:
+    container_name: pet-monitor-app
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: pet-monitor-app:latest
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - PORT=3000
+      # Optional: To enable HTTPS directly within Node (needed if not using a reverse proxy)
+      # Mount your certificate and key files in a volume, and define paths below:
+      # - SSL_KEY_PATH=/app/backend/ssl/privkey.pem
+      # - SSL_CERT_PATH=/app/backend/ssl/fullchain.pem
+    # volumes:
+    #   - ./ssl:/app/backend/ssl:ro
