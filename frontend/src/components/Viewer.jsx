@@ -509,7 +509,7 @@ function Viewer({ roomId, passcode, onExit }) {
                   setEmergencyRequested(true)
                   socketRef.current.emit('toggle-emergency-sound', { on: newState })
                 }}
-                className={`px-3.5 rounded-xl border transition-all flex items-center text-xs font-semibold uppercase tracking-wide ${
+                className={`p-3.5 rounded-xl border transition-all flex items-center text-xs font-semibold uppercase tracking-wide ${
                   emergencyOn
                     ? 'bg-red-600/40 border-red-500 text-white shadow-[0_0_10px_rgba(248,113,113,0.35)]'
                     : emergencyAck && emergencyAck.success
