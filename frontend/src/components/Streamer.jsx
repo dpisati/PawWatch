@@ -1,16 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { io } from 'socket.io-client'
-import { Camera, CameraOff, Mic, MicOff, RefreshCw, XCircle, Info, Radio, Users, Activity, Volume2, VolumeX, Flame } from 'lucide-react'
+import { Camera, CameraOff, Mic, MicOff, RefreshCw, XCircle, Info, Radio, Users, Activity, Volume2, VolumeX, Flame, BatteryCharging } from 'lucide-react'
 
 function Streamer({ roomId, passcode, onExit }) {
   const [localStream, setLocalStream] = useState(null)
   const [isAudioMuted, setIsAudioMuted] = useState(false)
   const [isVideoMuted, setIsVideoMuted] = useState(false)
   const [facingMode, setFacingMode] = useState('environment') // 'user' | 'environment'
+  const [economyMode, setEconomyMode] = useState(false)
   const [status, setStatus] = useState('initializing') // 'initializing' | 'streaming' | 'error'
   const [errorMessage, setErrorMessage] = useState('')
   const [viewersCount, setViewersCount] = useState(0)
   const [activeViewersList, setActiveViewersList] = useState([])
+  const [torchOn, setTorchOn] = useState(false)
+  const [nightVisionOn, setNightVisionOn] = useState(false)
 
   // Noise Tracking State
   const [volume, setVolume] = useState(0)
@@ -21,6 +24,12 @@ function Streamer({ roomId, passcode, onExit }) {
 
   const socketRef = useRef(null)
   const localVideoRef = useRef(null)
+  const nightCanvasRef = useRef(null)
+  const nightProcessorVideoRef = useRef(null)
+  const nightCanvasStreamRef = useRef(null)
+  const nightAnimationFrameRef = useRef(null)
+  const originalVideoTrackRef = useRef(null)
+  const sirenAudioRef = useRef(null)
   
   // Track multiple peer connections: viewerSocketId -> RTCPeerConnection
   const peerConnections = useRef(new Map())
@@ -46,13 +55,13 @@ function Streamer({ roomId, passcode, onExit }) {
     const initialize = async () => {
       try {
         // 1. Get Camera Media stream
-        console.log(`Requesting camera. Facing mode: ${facingMode}`)
+        console.log(`Requesting camera. Facing mode: ${facingMode}, economyMode: ${economyMode}`)
         const constraints = {
           video: {
             facingMode: facingMode,
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
-            frameRate: { ideal: 30 }
+            width: { ideal: economyMode ? 640 : 1280 },
+            height: { ideal: economyMode ? 360 : 720 },
+            frameRate: { ideal: economyMode ? 15 : 30, max: economyMode ? 20 : 30 }
           },
           audio: {
             echoCancellation: true,
@@ -130,6 +139,52 @@ function Streamer({ roomId, passcode, onExit }) {
         socket.on('viewer-left', ({ viewerId }) => {
           console.log(`Viewer left: ${viewerId}`)
           closePeerConnection(viewerId)
+        })
+
+        // Torch toggle request from a viewer
+        socket.on('toggle-torch', async ({ viewerId, on }) => {
+          console.log(`Received torch toggle request from ${viewerId}: ${on}`)
+          try {
+            const success = await setTorch(on)
+            // Report back to requesting viewer via server
+            if (socketRef.current) {
+              socketRef.current.emit('torch-status', { viewerId, success, on, message: success ? 'OK' : 'Torch not available' })
+            }
+          } catch (err) {
+            if (socketRef.current) {
+              socketRef.current.emit('torch-status', { viewerId, success: false, on, message: err.message })
+            }
+          }
+        })
+
+        // Night-vision toggle request from a viewer
+        socket.on('toggle-night-vision', async ({ viewerId, on }) => {
+          console.log(`Received night-vision toggle request from ${viewerId}: ${on}`)
+          try {
+            const success = await setNightVision(on)
+            if (socketRef.current) {
+              socketRef.current.emit('night-vision-status', { viewerId, success, on, message: success ? 'OK' : 'Night vision not available' })
+            }
+          } catch (err) {
+            if (socketRef.current) {
+              socketRef.current.emit('night-vision-status', { viewerId, success: false, on, message: err.message })
+            }
+          }
+        })
+
+        // Emergency sound toggle request from viewer
+        socket.on('toggle-emergency-sound', async ({ viewerId, on }) => {
+          console.log(`Received emergency toggle request from ${viewerId}: ${on}`)
+          try {
+            const success = await setEmergencySound(on)
+            if (socketRef.current) {
+              socketRef.current.emit('emergency-status', { viewerId, success, on, message: success ? (on ? 'Playing' : 'Stopped') : 'Failed to toggle siren' })
+            }
+          } catch (err) {
+            if (socketRef.current) {
+              socketRef.current.emit('emergency-status', { viewerId, success: false, on, message: err.message })
+            }
+          }
         })
 
         socket.on('disconnect', () => {
@@ -257,7 +312,7 @@ function Streamer({ roomId, passcode, onExit }) {
       active = false
       cleanup()
     }
-  }, [facingMode])
+  }, [facingMode, economyMode])
 
   // Cleanup helper
   const cleanup = () => {
@@ -267,8 +322,32 @@ function Streamer({ roomId, passcode, onExit }) {
     if (animationFrameIdRef.current) {
       cancelAnimationFrame(animationFrameIdRef.current)
     }
-    if (audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
+    // Stop night vision processing if active
+    if (nightAnimationFrameRef.current) {
+      cancelAnimationFrame(nightAnimationFrameRef.current)
+      nightAnimationFrameRef.current = null
+    }
+    if (nightCanvasStreamRef.current) {
+      nightCanvasStreamRef.current.getTracks().forEach(t => t.stop())
+      nightCanvasStreamRef.current = null
+    }
+    if (nightProcessorVideoRef.current) {
+      nightProcessorVideoRef.current.pause()
+      nightProcessorVideoRef.current.srcObject = null
+      if (nightProcessorVideoRef.current.parentNode) nightProcessorVideoRef.current.parentNode.removeChild(nightProcessorVideoRef.current)
+      nightProcessorVideoRef.current = null
+    }
+    if (nightCanvasRef.current) {
+      if (nightCanvasRef.current.parentNode) nightCanvasRef.current.parentNode.removeChild(nightCanvasRef.current)
+      nightCanvasRef.current = null
+    }
+      if (audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
       audioCtxRef.current.close()
+    }
+    if (sirenAudioRef.current) {
+      sirenAudioRef.current.pause()
+      sirenAudioRef.current.currentTime = 0
+      sirenAudioRef.current = null
     }
     if (cooldownTimerRef.current) {
       clearTimeout(cooldownTimerRef.current)
@@ -312,9 +391,15 @@ function Streamer({ roomId, passcode, onExit }) {
     peerConnections.current.set(viewerId, pc)
 
     // Add local tracks (Camera & mic) to the peer connection
-    localStreamRef.current.getTracks().forEach(track => {
-      pc.addTrack(track, localStreamRef.current)
-    })
+    try {
+      const streamToUse = (nightCanvasStreamRef.current && nightVisionOn) ? nightCanvasStreamRef.current : localStreamRef.current
+      streamToUse.getTracks().forEach(track => {
+        pc.addTrack(track, streamToUse)
+      })
+    } catch (err) {
+      console.warn('Failed to add tracks for new viewer, falling back to local stream', err)
+      localStreamRef.current.getTracks().forEach(track => pc.addTrack(track, localStreamRef.current))
+    }
 
     // ICE Candidates negotiation
     pc.onicecandidate = (event) => {
@@ -359,6 +444,183 @@ function Streamer({ roomId, passcode, onExit }) {
       console.log(`Closed peer connection for: ${viewerId}`)
     }
     updateViewersStatus()
+  }
+
+  // Attempt to enable/disable the camera torch (flash) if supported by device
+  const setTorch = async (on) => {
+    const stream = localStreamRef.current
+    if (!stream) return false
+    const videoTrack = stream.getVideoTracks()[0]
+    if (!videoTrack) return false
+
+    try {
+      const capabilities = videoTrack.getCapabilities ? videoTrack.getCapabilities() : {}
+      if (!capabilities || !capabilities.torch) {
+        console.warn('Torch capability not available on this device/browser.')
+        return false
+      }
+
+      await videoTrack.applyConstraints({ advanced: [{ torch: !!on }] })
+      setTorchOn(!!on)
+      return true
+    } catch (err) {
+      console.error('Failed to set torch state:', err)
+      return false
+    }
+  }
+
+  // Enable/disable a canvas-based 'night vision' video processing pipeline
+  const setNightVision = async (on) => {
+    if (!localStreamRef.current) return false
+
+    // TURN ON: create a hidden video & canvas pipeline and replace outgoing video tracks
+    if (on) {
+      try {
+        const origTrack = localStreamRef.current.getVideoTracks()[0]
+        if (!origTrack) return false
+        originalVideoTrackRef.current = origTrack
+
+        // Create hidden video element to play the raw track
+        const v = document.createElement('video')
+        v.autoplay = true
+        v.playsInline = true
+        v.muted = true
+        v.style.display = 'none'
+        v.srcObject = new MediaStream([origTrack])
+        nightProcessorVideoRef.current = v
+        document.body.appendChild(v)
+
+        // Create canvas for processing
+        const canvas = document.createElement('canvas')
+        canvas.style.display = 'none'
+        nightCanvasRef.current = canvas
+        const ctx = canvas.getContext('2d')
+
+        const drawLoop = () => {
+          try {
+            if (v.readyState >= 2) {
+              if (canvas.width !== v.videoWidth || canvas.height !== v.videoHeight) {
+                canvas.width = v.videoWidth || 640
+                canvas.height = v.videoHeight || 480
+              }
+              // Apply a quick 'night vision' style: grayscale + boost + hue shift towards green
+              ctx.filter = 'grayscale(100%) brightness(1.6) contrast(1.2) hue-rotate(80deg)'
+              ctx.drawImage(v, 0, 0, canvas.width, canvas.height)
+            }
+          } catch (err) {
+            console.debug('Night vision draw error:', err)
+          }
+          nightAnimationFrameRef.current = requestAnimationFrame(drawLoop)
+        }
+
+        nightAnimationFrameRef.current = requestAnimationFrame(drawLoop)
+
+        const processedStream = canvas.captureStream(25)
+        nightCanvasStreamRef.current = processedStream
+        const processedTrack = processedStream.getVideoTracks()[0]
+
+        // Replace outgoing video sender tracks for all active peer connections
+        peerConnections.current.forEach((pc) => {
+          try {
+            const sender = pc.getSenders().find(s => s.track && s.track.kind === 'video')
+            if (sender) {
+              sender.replaceTrack(processedTrack).catch(e => console.error('replaceTrack failed', e))
+            }
+          } catch (e) {
+            console.warn('Failed to replace sender track for night vision', e)
+          }
+        })
+
+        // Show processed output locally
+        if (localVideoRef.current) {
+          localVideoRef.current.srcObject = processedStream
+        }
+
+        setNightVisionOn(true)
+        return true
+      } catch (err) {
+        console.error('Failed to enable night vision:', err)
+        return false
+      }
+    }
+
+    // TURN OFF: revert to original video track
+    try {
+      const origTrack = originalVideoTrackRef.current || (localStreamRef.current ? localStreamRef.current.getVideoTracks()[0] : null)
+      if (!origTrack) return false
+
+      peerConnections.current.forEach((pc) => {
+        try {
+          const sender = pc.getSenders().find(s => s.track && s.track.kind === 'video')
+          if (sender) {
+            sender.replaceTrack(origTrack).catch(e => console.error('replaceTrack failed', e))
+          }
+        } catch (e) {
+          console.warn('Failed to restore sender track after night vision', e)
+        }
+      })
+
+      // Restore local preview
+      if (localVideoRef.current) {
+        localVideoRef.current.srcObject = localStreamRef.current
+      }
+
+      // Tear down processing pipeline
+      if (nightAnimationFrameRef.current) {
+        cancelAnimationFrame(nightAnimationFrameRef.current)
+        nightAnimationFrameRef.current = null
+      }
+      if (nightCanvasStreamRef.current) {
+        nightCanvasStreamRef.current.getTracks().forEach(t => t.stop())
+        nightCanvasStreamRef.current = null
+      }
+      if (nightProcessorVideoRef.current) {
+        nightProcessorVideoRef.current.pause()
+        nightProcessorVideoRef.current.srcObject = null
+        if (nightProcessorVideoRef.current.parentNode) nightProcessorVideoRef.current.parentNode.removeChild(nightProcessorVideoRef.current)
+        nightProcessorVideoRef.current = null
+      }
+      if (nightCanvasRef.current) {
+        if (nightCanvasRef.current.parentNode) nightCanvasRef.current.parentNode.removeChild(nightCanvasRef.current)
+        nightCanvasRef.current = null
+      }
+
+      setNightVisionOn(false)
+      return true
+    } catch (err) {
+      console.error('Failed to disable night vision:', err)
+      return false
+    }
+  }
+
+  // Play a short loud alert tone on the streamer device to grab attention
+  const setEmergencySound = async (on) => {
+    try {
+      if (!sirenAudioRef.current) {
+        const audio = new Audio('/siren.mp3')
+        audio.loop = true
+        audio.volume = 0.8
+        sirenAudioRef.current = audio
+      }
+
+      const audio = sirenAudioRef.current
+      if (on) {
+        if (audio.paused) {
+          await audio.play()
+        }
+      } else {
+        audio.pause()
+        audio.currentTime = 0
+      }
+      return true
+    } catch (err) {
+      console.error('Failed to toggle emergency siren:', err)
+      if (sirenAudioRef.current && !on) {
+        sirenAudioRef.current.pause()
+        sirenAudioRef.current.currentTime = 0
+      }
+      return false
+    }
   }
 
   const updateViewersStatus = () => {
@@ -516,6 +778,18 @@ function Streamer({ roomId, passcode, onExit }) {
               {isVideoMuted ? <CameraOff className="w-5 h-5" /> : <Camera className="w-5 h-5" />}
             </button>
             <button
+              onClick={() => setEconomyMode(prev => !prev)}
+              disabled={status === 'error'}
+              className={`p-3.5 rounded-xl border transition-all ${
+                economyMode
+                  ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300 hover:bg-emerald-500/30'
+                  : 'bg-slate-800/80 border-slate-700/60 text-slate-200 hover:bg-slate-700'
+              }`}
+              title={economyMode ? 'Disable Economy Mode' : 'Enable Economy Mode'}
+            >
+              <BatteryCharging className="w-5 h-5" />
+            </button>
+            <button
               onClick={switchCamera}
               disabled={status === 'error'}
               className="p-3.5 rounded-xl bg-slate-800/80 border border-slate-700/60 text-slate-200 hover:bg-slate-700 hover:rotate-180 transition-all duration-300"
@@ -636,6 +910,12 @@ function Streamer({ roomId, passcode, onExit }) {
             <div className="flex justify-between items-center">
               <span className="text-slate-500 font-bold uppercase tracking-wider text-[9px]">Passcode</span>
               <span className="font-mono bg-dark-900 border border-slate-800/80 text-brand-secondary font-bold px-2 py-0.5 rounded text-xs tracking-widest">{passcode}</span>
+            </div>
+            <div className="flex justify-between items-center pt-2">
+              <span className="text-slate-500 font-bold uppercase tracking-wider text-[9px]">Economy Mode</span>
+              <span className={`font-semibold text-xs ${economyMode ? 'text-emerald-300' : 'text-slate-400'}`}>
+                {economyMode ? 'Enabled' : 'Disabled'}
+              </span>
             </div>
           </div>
         </div>

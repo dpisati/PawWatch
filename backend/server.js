@@ -212,6 +212,63 @@ io.on('connection', (socket) => {
     });
   });
 
+  // 6. Torch control: Viewer requests streamer to toggle device torch
+  socket.on('toggle-torch', ({ on }) => {
+    const registration = socketRegistry.get(socket.id);
+    if (registration && registration.role === 'viewer') {
+      const room = rooms.get(registration.roomId);
+      if (room && room.streamerSocketId) {
+        io.to(room.streamerSocketId).emit('toggle-torch', { viewerId: socket.id, on });
+      }
+    }
+  });
+
+  // Torch status: streamer reports result back to specific viewer
+  socket.on('torch-status', ({ viewerId, success, on, message }) => {
+    const registration = socketRegistry.get(socket.id);
+    if (registration && registration.role === 'streamer') {
+      io.to(viewerId).emit('torch-status', { success, on, message });
+    }
+  });
+
+  // Night-vision control: Viewer requests streamer to enable/disable night vision processing
+  socket.on('toggle-night-vision', ({ on }) => {
+    const registration = socketRegistry.get(socket.id);
+    if (registration && registration.role === 'viewer') {
+      const room = rooms.get(registration.roomId);
+      if (room && room.streamerSocketId) {
+        io.to(room.streamerSocketId).emit('toggle-night-vision', { viewerId: socket.id, on });
+      }
+    }
+  });
+
+  // Night-vision status: streamer reports result back to specific viewer
+  socket.on('night-vision-status', ({ viewerId, success, on, message }) => {
+    const registration = socketRegistry.get(socket.id);
+    if (registration && registration.role === 'streamer') {
+      io.to(viewerId).emit('night-vision-status', { success, on, message });
+    }
+  });
+
+  // Emergency sound control: viewer requests streamer to toggle alert playback
+  socket.on('toggle-emergency-sound', ({ on }) => {
+    const registration = socketRegistry.get(socket.id);
+    if (registration && registration.role === 'viewer') {
+      const room = rooms.get(registration.roomId);
+      if (room && room.streamerSocketId) {
+        io.to(room.streamerSocketId).emit('toggle-emergency-sound', { viewerId: socket.id, on });
+      }
+    }
+  });
+
+  // Emergency status: streamer reports result back to specific viewer
+  socket.on('emergency-status', ({ viewerId, success, on, message }) => {
+    const registration = socketRegistry.get(socket.id);
+    if (registration && registration.role === 'streamer') {
+      io.to(viewerId).emit('emergency-status', { success, on, message });
+    }
+  });
+
   // 6. Handle Disconnection
   socket.on('disconnect', () => {
     console.log(`🔌 Disconnected: ${socket.id}`);

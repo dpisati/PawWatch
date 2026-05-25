@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { io } from 'socket.io-client'
-import { Volume2, VolumeX, Maximize, Minimize, XCircle, RefreshCw, Radio, Info, Eye, Clock, ShieldCheck, Flame, Bell, History, TrendingUp } from 'lucide-react'
+import { Volume2, VolumeX, Maximize, Minimize, XCircle, RefreshCw, Radio, Info, Eye, Clock, ShieldCheck, Flame, Bell, History, TrendingUp, Zap, AlertTriangle, AlertOctagon } from 'lucide-react'
 
 function Viewer({ roomId, passcode, onExit }) {
   const [status, setStatus] = useState('connecting') // 'connecting' | 'waiting-for-streamer' | 'connected' | 'streamer-offline' | 'error'
@@ -24,6 +24,11 @@ function Viewer({ roomId, passcode, onExit }) {
   const videoRef = useRef(null)
   const containerRef = useRef(null)
   const statsIntervalRef = useRef(null)
+  const [torchOn, setTorchOn] = useState(false)
+  const [nightVisionOn, setNightVisionOn] = useState(false)
+  const [emergencyRequested, setEmergencyRequested] = useState(false)
+  const [emergencyOn, setEmergencyOn] = useState(false)
+  const [emergencyAck, setEmergencyAck] = useState(null)
 
   // WebRTC & Socket Connection Effect
   useEffect(() => {
@@ -79,6 +84,35 @@ function Viewer({ roomId, passcode, onExit }) {
         if (data.totalBarkDuration !== undefined) {
           setTotalBarkDuration(data.totalBarkDuration)
         }
+      })
+
+      // Torch status acknowledgement from streamer
+      socket.on('torch-status', ({ success, on, message }) => {
+        console.log('Torch status:', success, on, message)
+        if (success) {
+          setTorchOn(!!on)
+        }
+      })
+
+      // Night vision status acknowledgement from streamer
+      socket.on('night-vision-status', ({ success, on, message }) => {
+        console.log('Night vision status:', success, on, message)
+        if (success) {
+          setNightVisionOn(!!on)
+        } else {
+          // revert optimistic state if failed
+          setNightVisionOn(prev => prev && !!on)
+        }
+      })
+
+      // Emergency status from streamer
+      socket.on('emergency-status', ({ success, on, message }) => {
+        console.log('Emergency status:', success, on, message)
+        setEmergencyAck({ success, message, on })
+        setEmergencyOn((prev) => success ? !!on : prev)
+        setEmergencyRequested(false)
+        // clear ack after a short time
+        setTimeout(() => setEmergencyAck(null), 3000)
       })
 
       // WebRTC Signaling: Receive SDP offer from Streamer
@@ -430,6 +464,69 @@ function Viewer({ roomId, passcode, onExit }) {
                 {isAudioMuted ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
               </button>
               
+              <button
+                onClick={() => {
+                  const newState = !torchOn
+                  if (socketRef.current) {
+                    socketRef.current.emit('toggle-torch', { on: newState })
+                  }
+                  // Optimistic update; server will confirm via 'torch-status'
+                  setTorchOn(newState)
+                }}
+                className={`p-3.5 rounded-xl border transition-all ${
+                  torchOn
+                    ? 'bg-yellow-500/20 border-yellow-400 text-yellow-300'
+                    : 'bg-slate-800/80 border-slate-700/60 text-slate-200 hover:bg-slate-700'
+                }`}
+                title={torchOn ? 'Turn flashlight off' : 'Turn flashlight on'}
+              >
+                <Zap className="w-5 h-5" />
+              </button>
+
+              <button
+                onClick={() => {
+                  const newState = !nightVisionOn
+                  if (socketRef.current) {
+                    socketRef.current.emit('toggle-night-vision', { on: newState })
+                  }
+                  // Optimistic update
+                  setNightVisionOn(newState)
+                }}
+                className={`p-3.5 rounded-xl border transition-all ${
+                  nightVisionOn
+                    ? 'bg-green-600/20 border-green-500 text-green-300'
+                    : 'bg-slate-800/80 border-slate-700/60 text-slate-200 hover:bg-slate-700'
+                }`}
+                title={nightVisionOn ? 'Disable Night Vision' : 'Enable Night Vision'}
+              >
+                <Eye className="w-5 h-5" />
+              </button>
+
+              <button
+                onClick={() => {
+                  if (!socketRef.current) return
+                  const newState = !emergencyOn
+                  setEmergencyRequested(true)
+                  socketRef.current.emit('toggle-emergency-sound', { on: newState })
+                }}
+                className={`px-3.5 rounded-xl border transition-all flex items-center text-xs font-semibold uppercase tracking-wide ${
+                  emergencyOn
+                    ? 'bg-red-600/40 border-red-500 text-white shadow-[0_0_10px_rgba(248,113,113,0.35)]'
+                    : emergencyAck && emergencyAck.success
+                      ? 'bg-green-600/20 border-green-500 text-green-300'
+                      : emergencyRequested
+                        ? 'bg-red-600/25 border-red-500 text-red-300'
+                        : 'bg-slate-800/80 border-slate-700/60 text-slate-200 hover:bg-slate-700'
+                }`}
+                title={emergencyOn ? 'Stop alert on camera phone' : 'Play alert on camera phone'}
+              >
+                {emergencyOn ? (
+                  <AlertOctagon className="w-5 h-5" />
+                ) : (
+                  <AlertTriangle className="w-5 h-5" />
+                )}
+              </button>
+
               <button
                 onClick={toggleFullscreen}
                 className="p-3.5 rounded-xl bg-slate-800/80 border border-slate-700/60 text-slate-200 hover:bg-slate-700 transition-all"
