@@ -83,7 +83,7 @@ function Streamer({ roomId, passcode, onExit }) {
         }
 
         // 2. Establish Socket signaling connection
-        const socket = io()
+        const socket = io({ withCredentials: true })
         socketRef.current = socket
 
         socket.on('connect', () => {
@@ -102,6 +102,12 @@ function Streamer({ roomId, passcode, onExit }) {
           setStatus('error')
           setErrorMessage(message)
           stopAllStreams()
+        })
+
+        socket.on('connect_error', (err) => {
+          console.error('Signaling connection rejected:', err.message)
+          setStatus('error')
+          setErrorMessage('Your session is no longer valid. Please log in again.')
         })
 
         // WebRTC Signaling: A new viewer wants to connect

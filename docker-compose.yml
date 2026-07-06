@@ -10,11 +10,18 @@ services:
     restart: unless-stopped
     ports:
       - "3000:3000"
+    env_file:
+      # Holds ADMIN_EMAIL / ADMIN_PASSWORD / JWT_SECRET — see .env.example.
+      # Copy .env.example to .env and fill in real values; .env is gitignored.
+      - .env
     environment:
       - PORT=3000
       # Optional: To enable HTTPS directly within Node (needed if not using a reverse proxy)
       # Mount your certificate and key files in a volume, and define paths below:
       # - SSL_KEY_PATH=/app/backend/ssl/privkey.pem
       # - SSL_CERT_PATH=/app/backend/ssl/fullchain.pem
+    volumes:
+      # Persists user accounts and the session secret across rebuilds/restarts.
+      - ./data:/app/backend/data
     # volumes:
     #   - ./ssl:/app/backend/ssl:ro

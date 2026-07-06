@@ -39,7 +39,7 @@ function Viewer({ roomId, passcode, onExit }) {
       setErrorMessage('')
 
       // 1. Establish Socket connection
-      const socket = io()
+      const socket = io({ withCredentials: true })
       socketRef.current = socket
 
       socket.on('connect', () => {
@@ -70,6 +70,14 @@ function Viewer({ roomId, passcode, onExit }) {
         if (active) {
           setStatus('error')
           setErrorMessage(message)
+        }
+      })
+
+      socket.on('connect_error', (err) => {
+        console.error('Signaling connection rejected:', err.message)
+        if (active) {
+          setStatus('error')
+          setErrorMessage('Your session is no longer valid. Please log in again.')
         }
       })
 

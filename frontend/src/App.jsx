@@ -2,9 +2,48 @@ import React, { useState } from 'react'
 import RoomAccess from './components/RoomAccess'
 import Streamer from './components/Streamer'
 import Viewer from './components/Viewer'
-import { ShieldAlert, PawPrint } from 'lucide-react'
+import Login from './components/Login'
+import AdminPanel from './components/AdminPanel'
+import ChangePassword from './components/ChangePassword'
+import { AuthProvider, useAuth } from './context/AuthContext'
+import { ShieldAlert, PawPrint, LogOut, Users, KeyRound, Loader2 } from 'lucide-react'
 
 function App() {
+  return (
+    <AuthProvider>
+      <AppGate />
+    </AuthProvider>
+  )
+}
+
+function AppGate() {
+  const { user, loading } = useAuth()
+
+  if (loading) {
+    return (
+      <div className="flex-grow min-h-screen flex items-center justify-center">
+        <Loader2 className="w-8 h-8 text-brand-primary animate-spin" />
+      </div>
+    )
+  }
+
+  if (!user) {
+    return (
+      <div className="flex-grow flex flex-col min-h-screen relative overflow-hidden">
+        <div className="absolute inset-0 grid-bg pointer-events-none opacity-40 z-0"></div>
+        <main className="flex-grow flex items-center justify-center z-10 px-4 py-8">
+          <Login />
+        </main>
+      </div>
+    )
+  }
+
+  return <MainApp />
+}
+
+function MainApp() {
+  const { user, logout } = useAuth()
+  const [lobbyPanel, setLobbyPanel] = useState('room') // 'room' | 'admin' | 'password'
   const [view, setView] = useState('lobby') // 'lobby' | 'streamer' | 'viewer'
   const [roomData, setRoomData] = useState({ roomId: '', passcode: '' })
 
@@ -45,19 +84,52 @@ function App() {
             </div>
           </div>
           
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-dark-900/60 border border-slate-800/80 text-xs text-slate-400 font-medium">
-            <span className="w-2 h-2 rounded-full bg-brand-success inline-block"></span>
-            Homelab Active
+          <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-dark-900/60 border border-slate-800/80 text-xs text-slate-400 font-medium">
+              <span className="w-2 h-2 rounded-full bg-brand-success inline-block"></span>
+              Homelab Active
+            </div>
+            {user.isAdmin && (
+              <button
+                onClick={() => setLobbyPanel('admin')}
+                title="Manage users"
+                className="p-2 rounded-lg hover:bg-slate-800/60 text-slate-400 hover:text-white transition-colors"
+              >
+                <Users className="w-4 h-4" />
+              </button>
+            )}
+            <button
+              onClick={() => setLobbyPanel('password')}
+              title="Change password"
+              className="p-2 rounded-lg hover:bg-slate-800/60 text-slate-400 hover:text-white transition-colors"
+            >
+              <KeyRound className="w-4 h-4" />
+            </button>
+            <button
+              onClick={logout}
+              title={`Log out (${user.email})`}
+              className="p-2 rounded-lg hover:bg-slate-800/60 text-slate-400 hover:text-white transition-colors"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
           </div>
         </header>
       )}
 
       {/* Main Content Area */}
       <main className="flex-grow flex items-center justify-center z-10 px-4 py-8">
-        {view === 'lobby' && (
-          <RoomAccess 
-            onStartStreaming={handleStartStreaming} 
-            onStartWatching={handleStartWatching} 
+        {view === 'lobby' && lobbyPanel === 'admin' && (
+          <AdminPanel onClose={() => setLobbyPanel('room')} />
+        )}
+
+        {view === 'lobby' && lobbyPanel === 'password' && (
+          <ChangePassword onClose={() => setLobbyPanel('room')} />
+        )}
+
+        {view === 'lobby' && lobbyPanel === 'room' && (
+          <RoomAccess
+            onStartStreaming={handleStartStreaming}
+            onStartWatching={handleStartWatching}
           />
         )}
         

@@ -8,6 +8,7 @@ By operating **purely peer-to-peer**, your audio/video feed never leaves your ho
 
 ## ⚡ Key Features
 
+- **Account-Gated Access**: Every screen requires signing in with an email/password account that an admin has created and approved — nobody can use the app otherwise.
 - **P2P WebRTC Streaming**: Near-zero latency real-time video/audio feeds.
 - **Passcode-Protected Rooms**: Secure authorization ensures only family members with the correct passcode can watch.
 - **Sleek Glassmorphic Interface**: High-contrast, premium dark mode optimized for phones, tablets, and desktop browsers.
@@ -39,6 +40,20 @@ By operating **purely peer-to-peer**, your audio/video feed never leaves your ho
                                    WebRTC P2P
                                 Direct Media Stream
 ```
+
+---
+
+## 🔐 Accounts & Access
+
+PawWatch requires everyone to log in with an email and password before they can see any screen — there is no public signup. Accounts are created and approved entirely by an admin from the in-app **Manage Users** panel.
+
+**First-time setup:**
+
+1. Copy `.env.example` to `.env` and set `ADMIN_EMAIL` / `ADMIN_PASSWORD` in it. `.env` is gitignored and is loaded automatically by `docker-compose.yml` (`env_file: .env`) — don't put real credentials directly in `docker-compose.yml`. On boot, if no accounts exist yet, PawWatch creates that account as an approved admin.
+2. Log in with those credentials, then open **Manage Users** (top-right icon) to create accounts for anyone else who should have access. New accounts are active immediately — disable or delete a user from that same panel to revoke their access at any time.
+3. Optionally remove `ADMIN_EMAIL`/`ADMIN_PASSWORD` from `.env` after the first login (they're only read while no accounts exist) and change the admin password from the app instead.
+
+User accounts and the session-signing secret are stored in `backend/data/` — mount this as a volume (already set up in `docker-compose.yml`) so accounts survive container rebuilds.
 
 ---
 
