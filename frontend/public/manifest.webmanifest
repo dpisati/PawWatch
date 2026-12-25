@@ -1,0 +1,13 @@
+{
+  "name": "PawWatch Pet Monitor",
+  "short_name": "PawWatch",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#090e19",
+  "theme_color": "#090e19",
+  "icons": [
+    {"src":"/paw192.png","type":"image/png","sizes":"192x192"},
+    {"src":"/paw512.png","type":"image/png","sizes":"512x512","purpose":"any maskable"}
+  ]
+}

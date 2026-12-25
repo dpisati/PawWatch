@@ -1,22 +1,24 @@
-# 🐶 PawWatch // Homelab Pet Monitor
+# PawWatch
 
-PawWatch is a premium, real-time, low-latency pet monitoring web application designed specifically for self-hosting in your home lab. It allows you to repurpose any old smartphone or tablet as a secure security/pet camera, streaming video and audio directly to your other devices (clients) via WebRTC.
+Use a spare phone as a pet camera. The host runs local audio classification and sends live video and audio over WebRTC. The Node server coordinates rooms and keeps event metadata. It does not record audio or video. The default configuration uses Google STUN servers for network discovery.
 
-By operating **purely peer-to-peer**, your audio/video feed never leaves your home network or touches untrusted third-party servers, keeping your privacy completely secure.
+## Quick guide
 
----
+1. Sign in, choose **Set up camera**, give the room a name and start the camera. Allow camera and microphone access. Tap the key to view the room code.
+2. Keep the host plugged in and PawWatch visible. The app requests screen wake lock and retries temporary connection failures. A mobile OS may suspend a background page, camera or microphone.
+3. Tap **Camera activity → I’m heading out** to mark the start of an away period. Starting a new period keeps earlier events under **All**.
+4. On a second device, sign in and choose **Watch**. Enter the same room and code. The history button shows local dates, episodes, approximate durations and relative peaks. Gaps in capture cannot be recovered.
+5. Use the floating buttons for background listening, picture in picture where supported, music and the brief alert. Open **Bark settings** to adjust detection. Background sound is off by default. Audio mixing depends on the device. Install through **Install PawWatch**, the browser menu or Safari’s **Add to Home Screen**. Live monitoring still requires connectivity.
 
-## ⚡ Key Features
+### Detection and stored data
 
-- **Account-Gated Access**: Every screen requires signing in with an email/password account that an admin has created and approved — nobody can use the app otherwise.
-- **P2P WebRTC Streaming**: Near-zero latency real-time video/audio feeds.
-- **Passcode-Protected Rooms**: Secure authorization ensures only family members with the correct passcode can watch.
-- **Sleek Glassmorphic Interface**: High-contrast, premium dark mode optimized for phones, tablets, and desktop browsers.
-- **Multi-Client Support**: Stream from a single camera to multiple watcher clients concurrently.
-- **Responsive Controls**: Easily switch cameras (front vs rear), mute audio, toggle video, and enter fullscreen.
-- **Dockerized Single-Container Deployment**: Fully multi-stage dockerized build combining both the built static React frontend and Node.js Socket.io signaling server into a single lightweight Docker container.
+The AudioWorklet sends overlapping 975 ms audio windows to a local MediaPipe worker. YAMNet checks for Bark and Yip. Defaults are 15% minimum relative input level and a 30% model score. These are neither calibrated decibels nor a probability. Nearby matches are grouped into episodes, splitting longer activity about every 30 seconds. Other sounds may be misidentified. Muting the host microphone also pauses detection.
 
----
+With the relevant permissions, a viewer can change thresholds and mark an away period. Only share access with people you trust. Saved access is an encrypted ticket tied to the account, role and room for up to 30 days. Select **Forget** on shared devices. Use **Change** if a code has changed. Keep the same camera account, room, passcode, session secret and data volume to reopen history. Event files under `backend/data/barks/` persist until removed by the operator. Protect this directory and its backups. Use one server instance.
+
+The [YAMNet model](https://storage.googleapis.com/mediapipe-models/audio_classifier/yamnet/float32/1/yamnet.tflite) is served from the app. See [TensorFlow YAMNet](https://github.com/tensorflow/models/tree/master/research/audioset/yamnet) and [license](LICENSE-yamnet). The frontend copies the matching runtime from the installed MediaPipe package before development and build.
+
+Run `node --test test.mjs` from the repository root to check event grouping and storage.
 
 ## 🏗️ Architecture
 
@@ -45,12 +47,12 @@ By operating **purely peer-to-peer**, your audio/video feed never leaves your ho
 
 ## 🔐 Accounts & Access
 
-PawWatch requires everyone to log in with an email and password before they can see any screen — there is no public signup. Accounts are created and approved entirely by an admin from the in-app **Manage Users** panel.
+PawWatch requires everyone to log in with an email and password before they can see any screen — there is no public signup. Accounts are created and approved entirely by an admin from the in-app **Admin panel → People & access** panel.
 
 **First-time setup:**
 
 1. Copy `.env.example` to `.env` and set `ADMIN_EMAIL` / `ADMIN_PASSWORD` in it. `.env` is gitignored and is loaded automatically by `docker-compose.yml` (`env_file: .env`) — don't put real credentials directly in `docker-compose.yml`. On boot, if no accounts exist yet, PawWatch creates that account as an approved admin.
-2. Log in with those credentials, then open **Manage Users** (top-right icon) to create accounts for anyone else who should have access. New accounts are active immediately — disable or delete a user from that same panel to revoke their access at any time.
+2. Log in with those credentials, then open **Admin panel → People & access** (top-right icon) to create accounts for anyone else who should have access. New accounts are active immediately — disable or delete a user from that same panel to revoke their access at any time.
 3. Optionally remove `ADMIN_EMAIL`/`ADMIN_PASSWORD` from `.env` after the first login (they're only read while no accounts exist) and change the admin password from the app instead.
 
 User accounts and the session-signing secret are stored in `backend/data/` — mount this as a volume (already set up in `docker-compose.yml`) so accounts survive container rebuilds.
@@ -114,29 +116,17 @@ You can feed SSL certificates directly into the Node.js server within the contai
 
 ---
 
-## 📖 Step-by-Step Usage Guide
+## Deployment
 
-### Step 1: Set up the Pet Camera (Old Phone)
-1. Mount your old phone securely with a view of your pet. Ensure it is connected to power.
-2. Open a mobile browser on the old phone and navigate to your secure PawWatch URL.
-3. Tap **Camera Setup** on the lobby card.
-4. Customize the **Room Identifier** (e.g., `living-room`) or keep the auto-generated slug. Note down the **Access Passcode** (e.g., `4839`).
-5. Tap **Launch Camera Streamer**.
-6. Accept browser prompts to allow **Camera and Microphone permissions**.
-7. Keep the screen active and do not lock the phone (locking the device turns off the camera hardware).
+Serve the app and Socket.IO through the same origin. For a reverse proxy, set `PUBLIC_ORIGIN` to the exact external origin including scheme and non-default port, without a trailing slash. Set `TRUST_PROXY` to the trusted proxy address or subnet and have that proxy replace forwarded headers. Terminate TLS before exposing this service. Use a private network or VPN where possible. Direct WebRTC connectivity may be blocked on restrictive networks. The default setup has no TURN relay.
 
-### Step 2: Set up the Watcher Screen (Your Phone/Tablet)
-1. Open the browser on your phone/tablet and navigate to the same PawWatch URL.
-2. Select the **Watch Client** tab (default) on the lobby card.
-3. Input the exact **Room Identifier** (e.g., `living-room`) and the **Access Passcode** (e.g., `4839`).
-4. Tap **Connect Watcher Screen**.
-5. The system will securely authenticate the passcode with the server and establish a real-time WebRTC link directly to your old phone.
-6. **Autoplay note**: Modern browsers block automatic video sound play. When the feed connects, tap the **"Tap to Unmute"** overlay to hear your pets!
 
----
+### Dedicated administrator
 
-## 🛠️ WebRTC Configuration & Troubleshooting
+Set `PAWWATCH_ADMIN_EMAIL` in the server environment to restrict administration to one account. For a new address, also provide a unique `PAWWATCH_ADMIN_PASSWORD` (at least 12 characters) on first boot. Keep the email configured. Remove the bootstrap password after creation. It never resets an existing password. Restart the server after environment changes. An existing active admin can be selected, but an ordinary account cannot be promoted by setting this variable. Removing the email restores legacy administrator roles.
 
-- **No STUN Server required for local LAN**: By default, we bundle Google's public STUN servers in our WebRTC configuration. When devices are on the same local home WiFi network, local ICE Candidates are used, resulting in immediate connection and absolute minimum server bandwidth.
-- **Accessing from Outside the Home**: If you are away from home, as long as you access the app over a VPN (e.g. Tailscale or Wireguard) or standard public HTTPS port forwarding, the included STUN servers will negotiate WAN NAT bypass so you can check on your dogs from cellular networks or work.
-- **Camera Blackscreen**: If the video displays black, verify that the old phone is not locked, or that you aren't running another camera application in the background that is locking the device camera hardware.
+Inform everyone using the camera that the administrator can join live rooms. The host sees an admin badge. The server logs supervised joins and stops. **Live sessions** shows active rooms, reconnecting hosts and viewers. Stop a room or disconnect one viewer. Disconnecting is temporary. Disable access to block future joins. A device without a network connection cannot receive a stop command until it reconnects.
+
+**People & access** controls tools per account. Saving changes disconnects active viewers so they can rejoin with updated permissions. Camera audio is omitted from the connection when listening is disabled. Voice transmission requires permission, a tap and microphone access. It ends after 30 seconds or when focus is lost. Presentation preferences like full screen and picture in picture only govern the app controls.
+
+**Camera activity** groups possible barks by day. **Bark settings** adjusts the shared camera thresholds. A camera can play a quiet instrumental loop or a two-second siren with a cooldown. Test at low device volume first. Playback may require interaction on the camera device. The loop stops on signaling loss or camera exit.

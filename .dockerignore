@@ -1,0 +1,8 @@
+.git
+.env*
+**/node_modules
+frontend/dist
+frontend/public/audio-wasm
+backend/data
+data
+**/*.log

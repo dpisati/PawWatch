@@ -36,12 +36,12 @@ function verifyPassword(password, hash) {
 }
 
 function signToken(user) {
-  return jwt.sign({ sub: user.id }, JWT_SECRET, { expiresIn: TOKEN_TTL });
+  return jwt.sign({ sub: user.id, version: user.version || 0 }, JWT_SECRET, { expiresIn: TOKEN_TTL });
 }
 
 function verifyToken(token) {
   try {
-    return jwt.verify(token, JWT_SECRET);
+    return jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
   } catch {
     return null;
   }
@@ -66,6 +66,8 @@ function parseCookieHeader(header) {
 }
 
 module.exports = {
+  ticketSecret: crypto.createHmac('sha256', JWT_SECRET).update('room-ticket').digest('hex'),
+  historySecret: crypto.createHmac('sha256', JWT_SECRET).update('pawwatch-history').digest(),
   COOKIE_NAME,
   TOKEN_TTL_MS,
   hashPassword,

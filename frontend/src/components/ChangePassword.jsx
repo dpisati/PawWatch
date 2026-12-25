@@ -34,15 +34,14 @@ function ChangePassword({ onClose }) {
   return (
     <div className="w-full max-w-md z-10">
       <div className="glass-card overflow-hidden border-slate-800/80">
-        <div className="h-1.5 w-full bg-gradient-to-r from-brand-primary via-brand-accent to-brand-secondary"></div>
-        <div className="p-8">
+        <div className="p-5 sm:p-8">
           <div className="flex items-center justify-between mb-6">
             <div className="flex items-center gap-2.5">
               <KeyRound className="w-5 h-5 text-brand-primary" />
-              <h2 className="text-xl font-extrabold tracking-tight text-white">Change Password</h2>
+              <h2 className="text-xl font-extrabold tracking-tight text-inherit">Change Password</h2>
             </div>
             <button
-              onClick={onClose}
+              aria-label="Back to rooms" onClick={onClose}
               className="p-2 rounded-lg hover:bg-slate-800/60 text-slate-400 hover:text-white transition-colors"
             >
               <X className="w-5 h-5" />
@@ -65,9 +64,9 @@ function ChangePassword({ onClose }) {
 
           <form onSubmit={handleSubmit} className="space-y-5">
             <div className="space-y-2">
-              <label className="text-xs font-bold tracking-wider text-slate-400 uppercase">Current Password</label>
+              <label htmlFor="current" className="text-xs font-bold tracking-wider text-slate-400 uppercase">Current Password</label>
               <input
-                type="password"
+                type="password" id="current"
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
                 className="w-full glass-input"
@@ -76,9 +75,9 @@ function ChangePassword({ onClose }) {
               />
             </div>
             <div className="space-y-2">
-              <label className="text-xs font-bold tracking-wider text-slate-400 uppercase">New Password</label>
+              <label htmlFor="new" className="text-xs font-bold tracking-wider text-slate-400 uppercase">New Password</label>
               <input
-                type="password"
+                type="password" id="new"
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 placeholder="Min. 8 characters"

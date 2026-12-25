@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { LogIn, Mail, Lock, AlertCircle, PawPrint } from 'lucide-react'
+import { LogIn, Mail, Lock, AlertCircle } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 
 function Login() {
@@ -25,21 +25,9 @@ function Login() {
   return (
     <div className="w-full max-w-md z-10">
       <div className="glass-card overflow-hidden border-slate-800/80">
-        <div className="h-1.5 w-full bg-gradient-to-r from-brand-primary via-brand-accent to-brand-secondary animate-pulse-slow"></div>
-
-        <div className="p-8">
-          <div className="text-center mb-8">
-            <div className="w-14 h-14 mx-auto rounded-2xl bg-gradient-to-tr from-brand-primary to-brand-secondary flex items-center justify-center shadow-lg shadow-brand-primary/20 mb-4">
-              <PawPrint className="w-7 h-7 text-white" />
-            </div>
-            <h2 className="text-2xl font-extrabold tracking-tight text-white mb-2">
-              Sign in to PawWatch
-            </h2>
-            <p className="text-slate-400 text-sm">
-              Access is restricted to approved accounts only.
-            </p>
-          </div>
-
+        <div className="p-6 sm:p-8">
+          <h2 className="text-2xl font-bold tracking-tight">Welcome back</h2>
+          <p className="text-slate-400 mt-2 mb-7 text-sm">Sign in to watch or set up a camera.</p>
           <form onSubmit={handleSubmit} className="space-y-5">
             {error && (
               <div className="flex items-center gap-2.5 p-3.5 rounded-xl bg-brand-danger/10 border border-brand-danger/20 text-brand-danger text-sm font-medium">
@@ -49,12 +37,12 @@ function Login() {
             )}
 
             <div className="space-y-2">
-              <label className="text-xs font-bold tracking-wider text-slate-400 uppercase flex items-center gap-1.5">
+              <label htmlFor="email" className="text-xs font-bold tracking-wider text-slate-400 uppercase flex items-center gap-1.5">
                 <Mail className="w-3.5 h-3.5 text-slate-500" />
                 Email
               </label>
               <input
-                type="email"
+                id="email" type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
@@ -65,12 +53,12 @@ function Login() {
             </div>
 
             <div className="space-y-2">
-              <label className="text-xs font-bold tracking-wider text-slate-400 uppercase flex items-center gap-1.5">
+              <label htmlFor="password" className="text-xs font-bold tracking-wider text-slate-400 uppercase flex items-center gap-1.5">
                 <Lock className="w-3.5 h-3.5 text-slate-500" />
                 Password
               </label>
               <input
-                type="password"
+                id="password" type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Enter password"

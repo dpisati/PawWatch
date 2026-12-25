@@ -1,7 +1,12 @@
 import React, { useEffect, useState } from 'react'
-import { Users, UserPlus, ShieldCheck, ShieldOff, Trash2, AlertCircle, X, CheckCircle2 } from 'lucide-react'
+import { Users, UserPlus, AlertCircle, X } from 'lucide-react'
+import { Person, Sessions } from './Access'
+import { useAuth } from '../context/AuthContext'
 
-function AdminPanel({ onClose }) {
+function AdminPanel({ onClose, onWatch }) {
+  const { user } = useAuth()
+  const [people, setPeople] = useState(false)
+  const [config, setConfig] = useState({})
   const [users, setUsers] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -18,6 +23,7 @@ function AdminPanel({ onClose }) {
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Failed to load users.')
       setUsers(data.users)
+      setConfig({ features:data.features, dedicated:data.dedicated })
     } catch (err) {
       setError(err.message)
     } finally {
@@ -87,24 +93,27 @@ function AdminPanel({ onClose }) {
   }
 
   return (
-    <div className="w-full max-w-2xl z-10">
+    <div className="w-full max-w-3xl admin z-10">
       <div className="glass-card overflow-hidden border-slate-800/80">
-        <div className="h-1.5 w-full bg-gradient-to-r from-brand-primary via-brand-accent to-brand-secondary"></div>
-
-        <div className="p-8">
+        <div className="p-5 sm:p-8">
           <div className="flex items-center justify-between mb-6">
             <div className="flex items-center gap-2.5">
               <Users className="w-5 h-5 text-brand-primary" />
-              <h2 className="text-xl font-extrabold tracking-tight text-white">Manage Users</h2>
+              <h2 className="text-xl font-extrabold tracking-tight text-inherit">Admin panel</h2>
             </div>
             <button
-              onClick={onClose}
+              aria-label="Back to rooms" onClick={onClose}
               className="p-2 rounded-lg hover:bg-slate-800/60 text-slate-400 hover:text-white transition-colors"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
 
+          <div className="actions tabs">
+            <button aria-pressed={!people} onClick={()=>setPeople(false)}>Live sessions</button>
+            <button aria-pressed={people} onClick={()=>setPeople(true)}>People &amp; access</button>
+          </div>
+          {!people ? <Sessions onWatch={onWatch}/> : <>
           {error && (
             <div className="flex items-center gap-2.5 p-3.5 mb-5 rounded-xl bg-brand-danger/10 border border-brand-danger/20 text-brand-danger text-sm font-medium">
               <AlertCircle className="w-4 h-4 shrink-0" />
@@ -139,7 +148,7 @@ function AdminPanel({ onClose }) {
               />
             </div>
             <div className="flex items-center justify-between">
-              <label className="flex items-center gap-2 text-sm text-slate-400 cursor-pointer">
+              {config.dedicated === false && <label className="flex items-center gap-2 text-sm text-slate-400 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={newIsAdmin}
@@ -147,7 +156,7 @@ function AdminPanel({ onClose }) {
                   className="rounded"
                 />
                 Grant admin access
-              </label>
+              </label>}
               <button type="submit" disabled={creating} className="btn-primary px-5 py-2.5 text-sm">
                 {creating ? 'Adding...' : 'Add User'}
               </button>
@@ -160,49 +169,12 @@ function AdminPanel({ onClose }) {
             ) : users.length === 0 ? (
               <p className="text-sm text-slate-500 text-center py-6">No users yet.</p>
             ) : (
-              users.map((u) => (
-                <div
-                  key={u.id}
-                  className="flex items-center justify-between p-4 rounded-xl bg-dark-950/40 border border-slate-800/40"
-                >
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-white truncate">{u.email}</p>
-                    <div className="flex items-center gap-2 mt-1">
-                      {u.isAdmin && (
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-brand-accent bg-brand-accent/10 px-2 py-0.5 rounded-full">
-                          Admin
-                        </span>
-                      )}
-                      <span
-                        className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full flex items-center gap-1 ${
-                          u.active ? 'text-brand-success bg-brand-success/10' : 'text-slate-500 bg-slate-800/60'
-                        }`}
-                      >
-                        {u.active && <CheckCircle2 className="w-3 h-3" />}
-                        {u.active ? 'Active' : 'Disabled'}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      onClick={() => toggleActive(u)}
-                      title={u.active ? 'Disable access' : 'Enable access'}
-                      className="p-2 rounded-lg hover:bg-slate-800/60 text-slate-400 hover:text-white transition-colors"
-                    >
-                      {u.active ? <ShieldOff className="w-4 h-4" /> : <ShieldCheck className="w-4 h-4" />}
-                    </button>
-                    <button
-                      onClick={() => removeUser(u)}
-                      title="Delete user"
-                      className="p-2 rounded-lg hover:bg-brand-danger/10 text-slate-400 hover:text-brand-danger transition-colors"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              ))
+              users.map(u => <Person key={u.id} person={u} features={config.features} self={u.id===user.id}
+                toggleActive={toggleActive} removeUser={removeUser}
+                saved={next=>setUsers(list=>list.map(item=>item.id===next.id?next:item))}/>)
             )}
           </div>
+          </>}
         </div>
       </div>
     </div>

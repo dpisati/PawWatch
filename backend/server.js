@@ -3,7 +3,7 @@ const http = require('http');
 const https = require('https');
 const fs = require('fs');
 const path = require('path');
-const cors = require('cors');
+
 const cookieParser = require('cookie-parser');
 const { Server } = require('socket.io');
 require('dotenv').config();
@@ -19,14 +19,50 @@ const {
   parseCookieHeader,
 } = require('./lib/auth');
 
-const app = express();
-app.set('trust proxy', 1);
-app.use(cors({ origin: true, credentials: true }));
-app.use(express.json());
+const helmet = require('helmet')
+const { rateLimit } = require('express-rate-limit')
+const { sealData, unsealData } = require('iron-session')
+const ticketOptions = { password: require('./lib/auth').ticketSecret, ttl: 30 * 86400 }
+
+const { randomUUID } = require('node:crypto')
+const { features, permissions, validPatch } = require('./lib/permissions')
+const adminEmail = process.env.PAWWATCH_ADMIN_EMAIL?.trim().toLowerCase()
+const manager = u => !!(u.isAdmin && (!adminEmail || u.email === adminEmail))
+const rights = u => permissions({ ...u, isAdmin: manager(u) })
+const stoppedHosts = new Set()
+const app = express()
+app.set('trust proxy', process.env.TRUST_PROXY || 'loopback')
+app.use(helmet({
+  contentSecurityPolicy: { directives: {
+    'upgrade-insecure-requests': null,
+    'frame-ancestors': ["'none'"],
+    'script-src': ["'self'", "'wasm-unsafe-eval'"],
+    'media-src': ["'self'", 'blob:'],
+    'connect-src': ["'self'", 'wss:', 'ws:']
+  } },
+  strictTransportSecurity: false
+}))
+function allowed(req) {
+  const origin = req.headers.origin
+  if (!origin) return true
+  const expected = process.env.PUBLIC_ORIGIN || ((req.socket.encrypted || req.secure ? 'https://' : 'http://') + req.headers.host)
+  return origin === expected
+}
+app.use('/api', (req, res, next) => {
+  res.set('Cache-Control', 'no-store')
+  if (!allowed(req)) return res.sendStatus(403)
+  next()
+})
+app.use(express.json({ limit: '16kb' }))
+app.use(['/api/auth/login', '/api/auth/change-password'], rateLimit({
+  windowMs: 60000, limit: 12, skipSuccessfulRequests: true,
+  message: { error: 'Too many attempts. Please wait a minute.' }
+}))
 app.use(cookieParser());
 
 function toPublicUser(u) {
-  return { id: u.id, email: u.email, isAdmin: u.isAdmin, active: u.active, createdAt: u.createdAt };
+  return { id: u.id, email: u.email, isAdmin: manager(u), active: u.active,
+    permissions: rights(u), createdAt: u.createdAt }
 }
 
 // Attach req.user (if a valid session cookie for an active account is present)
@@ -38,7 +74,7 @@ app.use((req, res, next) => {
   }
   const payload = verifyToken(token);
   const user = payload && userStore.findById(payload.sub);
-  req.user = user && user.active ? user : null;
+  req.user = user && user.active && (payload.version || 0) === (user.version || 0) ? user : null;
   next();
 });
 
@@ -48,7 +84,7 @@ function requireAuth(req, res, next) {
 }
 
 function requireAdmin(req, res, next) {
-  if (!req.user || !req.user.isAdmin) return res.status(403).json({ error: 'Admin access required.' });
+  if (!req.user || !req.user.isAdmin || (adminEmail && req.user.email !== adminEmail)) return res.status(403).json({ error: 'Admin access required.' });
   next();
 }
 
@@ -56,7 +92,7 @@ function requireAdmin(req, res, next) {
 
 app.post('/api/auth/login', async (req, res) => {
   const { email, password } = req.body || {};
-  if (!email || !password) {
+  if (typeof email !== 'string' || !email.trim() || typeof password !== 'string' || !password) {
     return res.status(400).json({ error: 'Email and password are required.' });
   }
 
@@ -81,6 +117,9 @@ app.post('/api/auth/login', async (req, res) => {
 });
 
 app.post('/api/auth/logout', (req, res) => {
+  for (const socket of io.sockets.sockets.values()) {
+    if (socket.data.token === req.cookies[COOKIE_NAME]) socket.disconnect()
+  }
   res.clearCookie(COOKIE_NAME);
   res.json({ ok: true });
 });
@@ -91,7 +130,7 @@ app.get('/api/auth/me', requireAuth, (req, res) => {
 
 app.post('/api/auth/change-password', requireAuth, async (req, res) => {
   const { currentPassword, newPassword } = req.body || {};
-  if (!currentPassword || !newPassword) {
+  if (typeof currentPassword !== 'string' || typeof newPassword !== 'string' || !currentPassword || !newPassword) {
     return res.status(400).json({ error: 'Current and new password are required.' });
   }
   if (newPassword.length < 8) {
@@ -102,21 +141,24 @@ app.post('/api/auth/change-password', requireAuth, async (req, res) => {
   if (!valid) return res.status(401).json({ error: 'Current password is incorrect.' });
 
   const passwordHash = await hashPassword(newPassword);
-  userStore.updateUser(req.user.id, { passwordHash });
+  const updated = userStore.updateUser(req.user.id, { passwordHash, version: (req.user.version || 0) + 1 })
+  disconnectUser(updated.id)
+  res.cookie(COOKIE_NAME, signToken(updated), { httpOnly: true, secure: req.secure, sameSite: 'lax', maxAge: TOKEN_TTL_MS })
   res.json({ ok: true });
 });
 
 // --- Admin routes (user management / approval) ---
 
 app.get('/api/admin/users', requireAuth, requireAdmin, (req, res) => {
-  res.json({ users: userStore.listUsers().map(toPublicUser) });
+  res.json({ users: userStore.listUsers().map(toPublicUser), features, dedicated: !!adminEmail });
 });
 
 app.post('/api/admin/users', requireAuth, requireAdmin, async (req, res) => {
   const { email, password, isAdmin } = req.body || {};
-  if (!email || !password) {
+  if (typeof email !== 'string' || !email.trim() || typeof password !== 'string' || !password) {
     return res.status(400).json({ error: 'Email and password are required.' });
   }
+  if (adminEmail && isAdmin) return res.status(400).json({ error: 'Admin access is configured on the server.' })
   if (password.length < 8) {
     return res.status(400).json({ error: 'Password must be at least 8 characters.' });
   }
@@ -135,8 +177,18 @@ app.patch('/api/admin/users/:id', requireAuth, requireAdmin, (req, res) => {
   if (!target) return res.status(404).json({ error: 'User not found.' });
 
   const patch = {};
-  if (typeof req.body.active === 'boolean') patch.active = req.body.active;
-  if (typeof req.body.isAdmin === 'boolean') patch.isAdmin = req.body.isAdmin;
+  if (target.email === adminEmail && (req.body?.active === false || req.body?.isAdmin === false)) {
+    return res.status(400).json({ error: 'The configured administrator must stay active.' })
+  }
+  if (adminEmail && req.body?.isAdmin === true) return res.status(400).json({ error: 'Admin access is configured on the server.' })
+  if (req.body?.permissions !== undefined) {
+    if (manager(target) || !validPatch(req.body.permissions)) {
+      return res.status(400).json({ error: 'Choose valid permissions for a regular user.' })
+    }
+    patch.permissions = { ...rights(target), ...req.body.permissions }
+  }
+  if (typeof req.body?.active === 'boolean') patch.active = req.body.active;
+  if (typeof req.body?.isAdmin === 'boolean') patch.isAdmin = req.body.isAdmin;
 
   if (target.id === req.user.id && (patch.active === false || patch.isAdmin === false)) {
     return res.status(400).json({ error: 'You cannot revoke your own admin access or disable your own account.' });
@@ -152,7 +204,17 @@ app.patch('/api/admin/users/:id', requireAuth, requireAdmin, (req, res) => {
     }
   }
 
-  const updated = userStore.updateUser(target.id, patch);
+  if (patch.active === false) patch.version = (target.version || 0) + 1
+  const updated = userStore.updateUser(target.id, patch)
+  if (!updated.active || patch.isAdmin !== undefined) disconnectUser(target.id)
+  else if (patch.permissions) {
+    for (const peer of io.sockets.sockets.values()) {
+      if (peer.data.user.id !== target.id) continue
+      peer.data.permissions = rights(updated)
+      if (peer.data.role === 'camera' && peer.data.permissions.host) continue
+      endSession(peer, 'Access updated. Rejoin to use your new permissions.')
+    }
+  }
   res.json({ user: toPublicUser(updated) });
 });
 
@@ -162,6 +224,7 @@ app.delete('/api/admin/users/:id', requireAuth, requireAdmin, (req, res) => {
   }
 
   const target = userStore.findById(req.params.id);
+  if (target && target.email === adminEmail) return res.status(400).json({ error: 'Configured administrator cannot be removed.' })
   if (target && target.isAdmin) {
     const otherActiveAdmins = userStore
       .listUsers()
@@ -172,6 +235,7 @@ app.delete('/api/admin/users/:id', requireAuth, requireAdmin, (req, res) => {
   }
 
   const deleted = userStore.deleteUser(req.params.id);
+  if (deleted) disconnectUser(target.id)
   if (!deleted) return res.status(404).json({ error: 'User not found.' });
   res.json({ ok: true });
 });
@@ -183,7 +247,7 @@ if (fs.existsSync(frontendDistPath)) {
   app.use(express.static(frontendDistPath));
 
   // Fallback for single-page application routing
-  app.get('*', (req, res) => {
+  app.get(/^(?!\/api\/).*/, (req, res) => {
     res.sendFile(path.join(frontendDistPath, 'index.html'));
   });
 } else {
@@ -217,11 +281,8 @@ if (sslKeyPath && sslCertPath && fs.existsSync(sslKeyPath) && fs.existsSync(sslC
 }
 
 const io = new Server(server, {
-  cors: {
-    origin: true, // Reflect request origin (needed alongside credentials for the auth cookie)
-    methods: ['GET', 'POST'],
-    credentials: true
-  }
+  maxHttpBufferSize: 128 * 1024,
+  allowRequest: (req, done) => done(null, allowed(req))
 });
 
 // Reject signaling connections from anyone without a valid, active-user session cookie.
@@ -233,261 +294,322 @@ io.use((socket, next) => {
   const payload = token && verifyToken(token);
   const user = payload && userStore.findById(payload.sub);
 
-  if (!user || !user.active) {
+  if (!user || !user.active || (payload.version || 0) !== (user.version || 0)) {
     return next(new Error('Unauthorized'));
   }
 
-  socket.data.user = user;
+  socket.data.user = { id: user.id, email: user.email, isAdmin: user.isAdmin, version: user.version || 0 }
+  socket.data.user.isAdmin = toPublicUser(user).isAdmin
+  socket.data.permissions = rights(user)
+  socket.data.token = token
+  const expiry = setInterval(() => {
+    if (Date.now() >= payload.exp * 1000) socket.disconnect()
+  }, 30000)
+  socket.once('disconnect', () => clearInterval(expiry))
   next();
 });
 
-// Map to track active rooms
-// Room structure: roomId -> { passcode, streamerSocketId, viewers: Map(viewerSocketId -> { socketId, joinedAt }) }
-const rooms = new Map();
+const { openHistory } = require('./lib/history')
+const { historySecret } = require('./lib/auth')
+const rooms = new Map()
+const stats = (room, target) => target?.data.permissions.history ? ({
+  ...room.history.snapshot(),
+  isBarking: !!room.barkStartTime,
+  barkStartTime: room.barkStartTime
+}) : { barkLogs: [], isBarking: false }
 
-// Map to track socket connections and their associated room/role
-const socketRegistry = new Map(); // socketId -> { roomId, role: 'streamer' | 'viewer' }
+function peerInfo(id) {
+  const target = io.sockets.sockets.get(id)
+  if (!target) return null
+  const { user, joinedAt, monitoring } = target.data
+  return { id, email: user.email, joinedAt, monitoring: !!monitoring }
+}
 
-io.on('connection', (socket) => {
-  console.log(`🔌 New connection: ${socket.id}`);
+function announceViewer(host, id) {
+  const target = io.sockets.sockets.get(id)
+  if (!host || !target) return
+  const { permissions, monitoring } = target.data
+  io.to(host).emit('viewer-joined', {
+    viewerId: id, listen: permissions.listen, talk: permissions.talk, monitoring: !!monitoring
+  })
+}
 
-  // 1. STREAMER: Create a room
-  socket.on('create-room', ({ roomId, passcode }) => {
-    const cleanRoomId = roomId.trim().toLowerCase();
-    
-    if (rooms.has(cleanRoomId)) {
-      socket.emit('room-error', { message: 'A camera is already streaming in this room.' });
-      return;
+function endSession(socket, message) {
+  if (!socket) return
+  socket.emit('session-ended', message)
+  socket.disconnect()
+}
+
+app.get('/api/admin/sessions', requireAuth, requireAdmin, (req, res) => {
+  const sessions = Array.from(rooms.values(), room => ({
+    id: room.id, name: room.name, host: peerInfo(room.streamer),
+    viewers: [...room.viewers].map(peerInfo).filter(Boolean)
+  }))
+  res.json({ sessions })
+})
+
+app.delete('/api/admin/sessions/:id', requireAuth, requireAdmin, (req, res) => {
+  const room = [...rooms.values()].find(item => item.id === req.params.id)
+  if (!room) return res.status(404).json({ error: 'Session already ended.' })
+  const viewerId = req.query.viewer
+  const message = 'An administrator ended this session.'
+  if (viewerId !== undefined) {
+    if (!room.viewers.has(viewerId)) return res.status(404).json({ error: 'Viewer already left.' })
+    endSession(io.sockets.sockets.get(viewerId), message)
+  } else {
+    room.closed = true
+    rooms.delete(room.name)
+    clearTimeout(room.expiry)
+    stoppedHosts.add(room.hostSession)
+    setTimeout(() => stoppedHosts.delete(room.hostSession), 86400000).unref()
+    for (const id of [...room.viewers]) endSession(io.sockets.sockets.get(id), message)
+    endSession(io.sockets.sockets.get(room.streamer), message)
+  }
+  console.info('Admin ended session', req.user.id, room.id, viewerId ? 'viewer' : 'room')
+  res.json({ ok: true })
+})
+
+const attempts = new Map()
+setInterval(() => attempts.clear(), 60000).unref()
+
+function roomRequest(socket, role, handler) {
+  let busy = false
+  return async payload => {
+    if (busy) return
+    const user = socket.data.user
+    const reject = message => socket.emit('room-error', { message })
+    if (!socket.data.permissions[role === 'camera' ? 'host' : 'watch']) return reject('Your account cannot use this feature.')
+    if (role === 'camera' && (typeof payload?.hostSession !== 'string' || payload.hostSession.length > 64 || stoppedHosts.has(payload.hostSession))) {
+      return reject('Camera session ended. Reload PawWatch before starting a new session.')
     }
-
-    rooms.set(cleanRoomId, {
-      passcode,
-      streamerSocketId: socket.id,
-      viewers: new Map(),
-      isBarking: false,
-      barkStartTime: null,
-      barkLogs: [],
-      totalBarkDuration: 0
-    });
-
-    socketRegistry.set(socket.id, { roomId: cleanRoomId, role: 'streamer' });
-    socket.join(cleanRoomId);
-
-    console.log(`🎥 Room "${cleanRoomId}" CREATED by streamer: ${socket.id}`);
-    socket.emit('room-created', { roomId: cleanRoomId });
-  });
-
-  // 2. VIEWER: Join a room
-  socket.on('join-room', ({ roomId, passcode }) => {
-    const cleanRoomId = roomId.trim().toLowerCase();
-    const room = rooms.get(cleanRoomId);
-
-    if (!room) {
-      socket.emit('room-error', { message: 'Room not found. Make sure the camera phone has started streaming.' });
-      return;
+    if (role === 'viewer' && payload?.adminSession) {
+      const target = rooms.get(payload.roomId)
+      if (!user.isAdmin || !target?.streamer || target.id !== payload.adminSession) return reject('Session unavailable.')
+      console.info('Admin opened camera', user.id, target.id)
+      socket.data.monitoring = true
+      handler({ roomId: target.name, passcode: target.passcode })
+      return
     }
-
-    if (room.passcode !== passcode) {
-      socket.emit('room-error', { message: 'Incorrect passcode. Access denied.' });
-      return;
-    }
-
-    // Add viewer to room list
-    room.viewers.set(socket.id, {
-      socketId: socket.id,
-      joinedAt: Date.now()
-    });
-
-    socketRegistry.set(socket.id, { roomId: cleanRoomId, role: 'viewer' });
-    socket.join(cleanRoomId);
-
-    console.log(`📱 Viewer "${socket.id}" JOINED room: "${cleanRoomId}"`);
-    socket.emit('room-joined', { 
-      roomId: cleanRoomId, 
-      streamerId: room.streamerSocketId,
-      barkStats: {
-        isBarking: room.isBarking,
-        barkStartTime: room.barkStartTime,
-        barkLogs: room.barkLogs,
-        totalBarkDuration: room.totalBarkDuration
-      }
-    });
-
-    // Notify the streamer that a new viewer has joined
-    io.to(room.streamerSocketId).emit('viewer-joined', { viewerId: socket.id });
-  });
-
-  // BARKING ANALYSIS: Live relay events
-  socket.on('bark-start', () => {
-    const registration = socketRegistry.get(socket.id);
-    if (registration && registration.role === 'streamer') {
-      const room = rooms.get(registration.roomId);
-      if (room) {
-        room.isBarking = true;
-        room.barkStartTime = Date.now();
-        console.log(`🔊 Barking STARTED in room "${registration.roomId}"`);
-        
-        // Broadcast barking status to all viewers in this room
-        socket.to(registration.roomId).emit('bark-status-update', {
-          isBarking: true,
-          barkStartTime: room.barkStartTime
-        });
-      }
-    }
-  });
-
-  socket.on('bark-stop', () => {
-    const registration = socketRegistry.get(socket.id);
-    if (registration && registration.role === 'streamer') {
-      const room = rooms.get(registration.roomId);
-      if (room && room.isBarking) {
-        const endTime = Date.now();
-        const duration = Math.round((endTime - room.barkStartTime) / 1000);
-        
-        const logEntry = {
-          id: Math.random().toString(36).substring(2, 9),
-          startTime: room.barkStartTime,
-          endTime: endTime,
-          duration: Math.max(1, duration) // ensure at least 1s
-        };
-
-        room.barkLogs.push(logEntry);
-        room.totalBarkDuration += logEntry.duration;
-        room.isBarking = false;
-        room.barkStartTime = null;
-
-        console.log(`🔇 Barking STOPPED in room "${registration.roomId}". Duration: ${logEntry.duration}s. Total: ${room.totalBarkDuration}s`);
-        
-        // Broadcast the stop event and logs to all viewers
-        io.to(registration.roomId).emit('bark-status-update', {
-          isBarking: false,
-          barkStartTime: null,
-          barkLogs: room.barkLogs,
-          totalBarkDuration: room.totalBarkDuration
-        });
-      }
-    }
-  });
-
-  // 3. WebRTC Signaling: Relay offer from Streamer to Viewer
-  socket.on('webrtc-offer', ({ viewerId, offer }) => {
-    console.log(`Relaying WebRTC offer from Streamer (${socket.id}) to Viewer (${viewerId})`);
-    io.to(viewerId).emit('webrtc-offer', {
-      streamerId: socket.id,
-      offer
-    });
-  });
-
-  // 4. WebRTC Signaling: Relay answer from Viewer to Streamer
-  socket.on('webrtc-answer', ({ streamerId, answer }) => {
-    console.log(`Relaying WebRTC answer from Viewer (${socket.id}) to Streamer (${streamerId})`);
-    io.to(streamerId).emit('webrtc-answer', {
-      viewerId: socket.id,
-      answer
-    });
-  });
-
-  // 5. WebRTC Signaling: Relay ICE candidate between peers
-  socket.on('ice-candidate', ({ targetId, candidate }) => {
-    // Relay candidate to the other side
-    io.to(targetId).emit('ice-candidate', {
-      senderId: socket.id,
-      candidate
-    });
-  });
-
-  // 6. Torch control: Viewer requests streamer to toggle device torch
-  socket.on('toggle-torch', ({ on }) => {
-    const registration = socketRegistry.get(socket.id);
-    if (registration && registration.role === 'viewer') {
-      const room = rooms.get(registration.roomId);
-      if (room && room.streamerSocketId) {
-        io.to(room.streamerSocketId).emit('toggle-torch', { viewerId: socket.id, on });
-      }
-    }
-  });
-
-  // Torch status: streamer reports result back to specific viewer
-  socket.on('torch-status', ({ viewerId, success, on, message }) => {
-    const registration = socketRegistry.get(socket.id);
-    if (registration && registration.role === 'streamer') {
-      io.to(viewerId).emit('torch-status', { success, on, message });
-    }
-  });
-
-  // Night-vision control: Viewer requests streamer to enable/disable night vision processing
-  socket.on('toggle-night-vision', ({ on }) => {
-    const registration = socketRegistry.get(socket.id);
-    if (registration && registration.role === 'viewer') {
-      const room = rooms.get(registration.roomId);
-      if (room && room.streamerSocketId) {
-        io.to(room.streamerSocketId).emit('toggle-night-vision', { viewerId: socket.id, on });
-      }
-    }
-  });
-
-  // Night-vision status: streamer reports result back to specific viewer
-  socket.on('night-vision-status', ({ viewerId, success, on, message }) => {
-    const registration = socketRegistry.get(socket.id);
-    if (registration && registration.role === 'streamer') {
-      io.to(viewerId).emit('night-vision-status', { success, on, message });
-    }
-  });
-
-  // Emergency sound control: viewer requests streamer to toggle alert playback
-  socket.on('toggle-emergency-sound', ({ on }) => {
-    const registration = socketRegistry.get(socket.id);
-    if (registration && registration.role === 'viewer') {
-      const room = rooms.get(registration.roomId);
-      if (room && room.streamerSocketId) {
-        io.to(room.streamerSocketId).emit('toggle-emergency-sound', { viewerId: socket.id, on });
-      }
-    }
-  });
-
-  // Emergency status: streamer reports result back to specific viewer
-  socket.on('emergency-status', ({ viewerId, success, on, message }) => {
-    const registration = socketRegistry.get(socket.id);
-    if (registration && registration.role === 'streamer') {
-      io.to(viewerId).emit('emergency-status', { success, on, message });
-    }
-  });
-
-  // 6. Handle Disconnection
-  socket.on('disconnect', () => {
-    console.log(`🔌 Disconnected: ${socket.id}`);
-    const registration = socketRegistry.get(socket.id);
-
-    if (registration) {
-      const { roomId, role } = registration;
-      const room = rooms.get(roomId);
-
-      if (room) {
-        if (role === 'streamer') {
-          // If the camera disconnects, notify all viewers and destroy room
-          console.log(`🛑 Streamer disconnected from room: "${roomId}". Closing room.`);
-          socket.to(roomId).emit('streamer-disconnected');
-          
-          // Remove viewers from registry
-          for (const viewerId of room.viewers.keys()) {
-            socketRegistry.delete(viewerId);
-          }
-          
-          rooms.delete(roomId);
-        } else if (role === 'viewer') {
-          // If a viewer disconnects, notify the streamer
-          console.log(`🚪 Viewer "${socket.id}" disconnected from room: "${roomId}"`);
-          room.viewers.delete(socket.id);
-          io.to(room.streamerSocketId).emit('viewer-left', { viewerId: socket.id });
+    const count = attempts.get(user.id) || 0
+    if (count >= 15) return reject('Too many attempts. Wait a minute and try again.')
+    attempts.set(user.id, count + 1)
+    busy = true
+    try {
+      const name = typeof payload?.roomId === 'string' && payload.roomId.trim().toLowerCase()
+      let code = payload?.passcode
+      if (payload?.ticket) {
+        const access = await unsealData(payload.ticket, ticketOptions)
+        if ((access.version || 0) !== user.version || access.user !== user.id || access.name !== name || access.role !== role) {
+          return reject('Saved access expired. Enter the passcode again.')
         }
+        code = access.code
       }
-      
-      socketRegistry.delete(socket.id);
+      if (!name || name.length > 128 || typeof code !== 'string' || !code.trim() || code.length > 256) {
+        return reject('Enter a room name and passcode.')
+      }
+      const ticket = await sealData({ user: user.id, role, name, code, version: user.version }, ticketOptions)
+      if (socket.connected && handler({ roomId: name, passcode: code, ticket, hostSession: payload.hostSession })) {
+        attempts.set(user.id, Math.max(0, (attempts.get(user.id) || 1) - 1))
+      }
+    } catch {
+      reject('Could not restore access. Try entering the code again.')
+    } finally { busy = false }
+  }
+}
+
+function disconnectUser(id) {
+  for (const socket of io.sockets.sockets.values()) if (socket.data.user.id === id) endSession(socket, 'Your account changed. Please sign in again.')
+}
+
+io.on('connection', socket => {
+  let messages = 0
+  const reset = setInterval(() => { messages = 0 }, 1000)
+  socket.once('disconnect', () => clearInterval(reset))
+  socket.use(([event, data], next) => {
+    if (++messages > 160 || data === null || (data !== undefined && typeof data !== 'object')) return
+    next()
+  })
+  let room
+  const can = key => socket.data.permissions[key]
+  const camera = () => room && room.streamer === socket.id
+  const viewer = () => room && room.viewers.has(socket.id)
+  const fail = (message, retry = false) => socket.emit('room-error', { message, retry })
+
+  socket.on('create-room', roomRequest(socket, 'camera', data => {
+    const name = data.roomId
+    if (!name || room) return
+    if (stoppedHosts.has(data.hostSession)) return fail('Session ended.')
+    const owner = socket.data.user.id
+    const previous = rooms.get(name)
+    if (previous && (previous.streamer || previous.owner !== owner || previous.passcode !== data.passcode)) {
+      return fail('This room is in use. Try a different name.', previous.owner === owner && previous.passcode === data.passcode)
     }
-  });
-});
+    try {
+      room = previous || {
+        name, owner, passcode: data.passcode, viewers: new Set(),
+        history: openHistory(owner, name, data.passcode, historySecret), barkStartTime: null
+      }
+    } catch {
+      return fail('Could not open the event history. Check server storage.')
+    }
+    clearTimeout(room.expiry)
+    socket.data.role = 'camera'
+    socket.data.joinedAt = Date.now()
+    room.id ||= randomUUID()
+    room.hostSession = data.hostSession
+    room.streamer = socket.id
+    rooms.set(name, room)
+    socket.emit('room-created', { roomId: name, ticket: data.ticket, passcode: room.passcode, barkStats: stats(room, socket) })
+    for (const viewerId of room.viewers) {
+      io.to(viewerId).emit('room-joined', { roomId: name, streamerId: socket.id, barkStats: stats(room, io.sockets.sockets.get(viewerId)) })
+      announceViewer(socket.id, viewerId)
+    }
+    return true
+  }))
+
+  socket.on('join-room', roomRequest(socket, 'viewer', data => {
+    const name = data.roomId
+    if (!name || room) return
+    const target = rooms.get(name)
+    if (!target) { fail('Waiting for the camera to start.', true); return true }
+    if (target.passcode !== data.passcode) return fail('Check the room passcode and try again.')
+    room = target
+    socket.data.role = 'viewer'
+    socket.data.joinedAt = Date.now()
+    room.viewers.add(socket.id)
+    socket.emit('room-joined', { roomId: name, ticket: data.ticket, streamerId: room.streamer, barkStats: stats(room, socket), permissions: socket.data.permissions })
+    if (can('night-vision')) socket.emit('night-vision-status', {success:true,on:!!room.night})
+    if (can('music')) socket.emit('music-status', { success:true, on:!!room.music })
+    if (room.settings && can('detection')) socket.emit('detection-settings', room.settings)
+    announceViewer(room.streamer, socket.id)
+    return true
+  }))
+
+  socket.on('refresh-feed', () => {
+    if (viewer() && room.streamer) announceViewer(room.streamer, socket.id)
+  })
+  function notify(event, payload) {
+    if (event === 'streamer-disconnected') { for (const id of room.viewers) io.to(id).emit(event); return }
+    const flag = ['detection-settings','detection-meter'].includes(event) ? 'detection' : 'history'
+    for (const id of room.viewers) {
+      if (io.sockets.sockets.get(id)?.data.permissions[flag]) io.to(id).emit(event, payload)
+    }
+  }
+  socket.on('detection-settings', settings => {
+    if (!room || !settings) return
+    const { barkThreshold, confidence } = settings
+    if (!Number.isInteger(barkThreshold) || barkThreshold < 5 || barkThreshold > 80 ||
+        !Number.isInteger(confidence) || confidence < 5 || confidence > 95) return
+    const values = { barkThreshold, confidence }
+    if (camera()) {
+      room.settings = values
+      notify('detection-settings', values)
+    } else if (viewer() && can('detection') && room.streamer) {
+      io.to(room.streamer).emit('detection-settings', values)
+    }
+  })
+  socket.on('detection-meter', ({volume, score, state} = {}) => {
+    if (!camera() || !['Ready','Paused','Loading…','Unavailable'].includes(state)) return
+    if (![volume, score].every(n => Number.isFinite(n) && n >= 0 && n <= 100)) return
+    notify('detection-meter', { volume, score, state })
+  })
+  socket.on('mark-away', () => {
+    if (!camera() && !(viewer() && can('history') && can('away') && room.streamer)) return
+    try {
+      const time = Date.now()
+      room.history.mark(time)
+      io.to(room.streamer).emit('away-since', time)
+      notify('away-since', time)
+    } catch { socket.emit('history-error') }
+  })
+  socket.on('bark-start', () => {
+    if (!camera() || room.barkStartTime) return
+    room.barkStartTime = Date.now()
+    notify('bark-status-update', { isBarking: true, barkStartTime: room.barkStartTime })
+  })
+  socket.on('bark-stop', (event, ack) => {
+    if (!camera()) return
+    // Accept older camera clients during a rolling update.
+    const now = Date.now()
+    if (!event && room.barkStartTime) event = { id: String(room.barkStartTime), startTime: room.barkStartTime, endTime: now }
+    if (!event) return
+    try {
+      const saved = room.history.append(event)
+      if (!saved) return
+      if (saved !== true) {
+        room.barkStartTime = null
+        notify('bark-event', saved)
+        socket.emit('bark-event', saved)
+      }
+      if (typeof ack === 'function') ack()
+    } catch {
+      socket.emit('history-error')
+    }
+  })
+
+  socket.on('webrtc-offer', ({ viewerId, offer } = {}) => {
+    if (camera() && room.viewers.has(viewerId)) io.to(viewerId).emit('webrtc-offer', { streamerId: socket.id, offer })
+  })
+  socket.on('webrtc-answer', ({ streamerId, answer } = {}) => {
+    if (viewer() && streamerId === room.streamer) io.to(streamerId).emit('webrtc-answer', { viewerId: socket.id, answer })
+  })
+  socket.on('ice-candidate', ({ targetId, candidate } = {}) => {
+    if ((camera() && room.viewers.has(targetId)) || (viewer() && targetId === room.streamer)) {
+      io.to(targetId).emit('ice-candidate', { senderId: socket.id, candidate })
+    }
+  })
+  for (const [control, status] of [['torch','torch'], ['night-vision','night-vision'], ['emergency-sound','emergency'], ['music','music']]) {
+    socket.on('toggle-' + control, ({ on } = {}) => {
+      if (viewer() && can(control) && room.streamer && typeof on === 'boolean') {
+        io.to(room.streamer).emit('toggle-' + control, { viewerId: socket.id, on })
+      }
+    })
+    socket.on(status + '-status', ({ viewerId, success, on, message } = {}) => {
+      if (camera() && (room.viewers.has(viewerId) || status === 'night-vision' || status === 'music' || status === 'emergency')) {
+        if (success) {
+          if (status === 'night-vision') room.night = !!on
+          if (status === 'music') room.music = !!on
+          for (const id of room.viewers) if (io.sockets.sockets.get(id)?.data.permissions[control]) io.to(id).emit(status + '-status', { success, on, message })
+        }
+        else if (room.viewers.has(viewerId)) io.to(viewerId).emit(status + '-status', { success, on, message })
+      }
+    })
+  }
+  socket.on('disconnect', () => {
+    if (viewer()) {
+      room.viewers.delete(socket.id)
+      if (room.streamer) io.to(room.streamer).emit('viewer-left', { viewerId: socket.id })
+    } else if (camera()) {
+      if (room.closed) return
+      room.streamer = null
+      room.night = false
+      room.music = false
+      room.settings = null
+      room.barkStartTime = null
+      notify('streamer-disconnected')
+      room.expiry = setTimeout(() => {
+        rooms.delete(room.name)
+        for (const id of room.viewers) io.sockets.sockets.get(id)?.disconnect()
+      }, 90000)
+    }
+  })
+})
 
 async function bootstrapAdmin() {
+  if (adminEmail) {
+    const existing = userStore.findByEmail(adminEmail)
+    if (existing && (!existing.isAdmin || !existing.active)) {
+      throw new Error('Use a dedicated new email or an existing active administrator for PAWWATCH_ADMIN_EMAIL.')
+    }
+    if (!existing) {
+      const password = process.env.PAWWATCH_ADMIN_PASSWORD
+      if (!adminEmail.includes('@') || !password || password.length < 12) {
+        throw new Error('Set a dedicated admin email and a password of at least 12 characters.')
+      }
+      userStore.createUser({ email: adminEmail, passwordHash: await hashPassword(password), isAdmin: true, active: true })
+    }
+    return
+  }
   if (userStore.listUsers().length > 0) return;
 
   const { ADMIN_EMAIL, ADMIN_PASSWORD } = process.env;
@@ -504,8 +626,8 @@ async function bootstrapAdmin() {
 
 const PORT = process.env.PORT || 3000;
 
-bootstrapAdmin().finally(() => {
-  server.listen(PORT, '0.0.0.0', () => {
-    console.log(`🚀 Pet Monitor server listening on http://0.0.0.0:${PORT}`);
+bootstrapAdmin().then(() => {
+  server.listen(PORT, process.env.HOST || '0.0.0.0', () => {
+    console.log(`PawWatch listening on port ${PORT}`)
   });
 });

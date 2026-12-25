@@ -6,3 +6,5 @@ backend/data/
 .env.*
 !.env.example
 *.log
+
+frontend/public/audio-wasm/

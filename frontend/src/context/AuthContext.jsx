@@ -12,11 +12,11 @@ export function AuthProvider({ children }) {
       if (res.ok) {
         const data = await res.json()
         setUser(data.user)
-      } else {
+      } else if (res.status === 401) {
         setUser(null)
       }
     } catch {
-      setUser(null)
+      // Keep the current room mounted across a temporary network loss.
     } finally {
       setLoading(false)
     }
@@ -24,6 +24,13 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     refresh()
+    const online = () => { if (!document.hidden) refresh() }
+    window.addEventListener('online', online)
+    document.addEventListener('visibilitychange', online)
+    return () => {
+      window.removeEventListener('online', online)
+      document.removeEventListener('visibilitychange', online)
+    }
   }, [refresh])
 
   const login = async (email, password) => {
