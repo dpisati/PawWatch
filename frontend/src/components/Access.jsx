@@ -54,7 +54,7 @@ export function Sessions({ onWatch }) {
 const groups = [
   ['Room access', ['host','watch']],
   ['Audio', ['listen','talk','background']],
-  ['Bark activity', ['history','away','detection']],
+  ['Camera activity', ['history','away','detection']],
   ['Camera controls', ['torch','night-vision','music','emergency-sound']],
   ['Player controls', ['fullscreen','fit','pip','reconnect']]
 ]

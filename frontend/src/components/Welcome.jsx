@@ -11,7 +11,7 @@ export default function Welcome() {
         <p>Turn a spare phone into a pet camera and see what your dogs get up to while you’re out.</p>
         <img src="/scotties.webp" width="1080" height="720" alt="Two Scottish Terriers in blue and red collars sharing a dog bed"/>
         <div className="features">
-          <span><Video/> Live video</span><span><AudioLines/> Sound</span><span><History/> Bark history</span>
+          <span><Video/> Live video</span><span><AudioLines/> Sound</span><span><History/> Activity history</span>
         </div>
       </section>
       <Login/>

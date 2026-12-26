@@ -312,8 +312,10 @@ io.use((socket, next) => {
 const { openHistory } = require('./lib/history')
 const { historySecret } = require('./lib/auth')
 const rooms = new Map()
+const retired = require('./lib/retiredCodes').retiredCodes(historySecret)
 const stats = (room, target) => target?.data.permissions.history ? ({
   ...room.history.snapshot(),
+  moving: !!room.moving,
   isBarking: !!room.barkStartTime,
   barkStartTime: room.barkStartTime
 }) : { barkLogs: [], isBarking: false }
@@ -340,6 +342,25 @@ function endSession(socket, message) {
   socket.disconnect()
 }
 
+function stopRoom(room, message) {
+  room.closed = true
+  rooms.delete(room.name)
+  clearTimeout(room.expiry)
+  stoppedHosts.add(room.hostSession)
+  setTimeout(() => stoppedHosts.delete(room.hostSession), 86400000).unref()
+  for (const id of [...room.viewers]) endSession(io.sockets.sockets.get(id), message)
+  endSession(io.sockets.sockets.get(room.streamer), message)
+}
+
+app.use('/api/master', require('./lib/master').masterPanel({
+  rooms, peerInfo,
+  disconnect: id => endSession(io.sockets.sockets.get(id), 'A master administrator disconnected you.'),
+  close(room) {
+    retired.add(room.name, room.passcode)
+    stopRoom(room, 'Room closed. Choose a new passcode or use Change to replace saved access.')
+  }
+}))
+
 app.get('/api/admin/sessions', requireAuth, requireAdmin, (req, res) => {
   const sessions = Array.from(rooms.values(), room => ({
     id: room.id, name: room.name, host: peerInfo(room.streamer),
@@ -357,13 +378,7 @@ app.delete('/api/admin/sessions/:id', requireAuth, requireAdmin, (req, res) => {
     if (!room.viewers.has(viewerId)) return res.status(404).json({ error: 'Viewer already left.' })
     endSession(io.sockets.sockets.get(viewerId), message)
   } else {
-    room.closed = true
-    rooms.delete(room.name)
-    clearTimeout(room.expiry)
-    stoppedHosts.add(room.hostSession)
-    setTimeout(() => stoppedHosts.delete(room.hostSession), 86400000).unref()
-    for (const id of [...room.viewers]) endSession(io.sockets.sockets.get(id), message)
-    endSession(io.sockets.sockets.get(room.streamer), message)
+    stopRoom(room, message)
   }
   console.info('Admin ended session', req.user.id, room.id, viewerId ? 'viewer' : 'room')
   res.json({ ok: true })
@@ -407,6 +422,7 @@ function roomRequest(socket, role, handler) {
       if (!name || name.length > 128 || typeof code !== 'string' || !code.trim() || code.length > 256) {
         return reject('Enter a room name and passcode.')
       }
+      if (role === 'viewer' && retired.has(name, code)) return reject('Room closed. Use Change and enter the new passcode.')
       const ticket = await sealData({ user: user.id, role, name, code, version: user.version }, ticketOptions)
       if (socket.connected && handler({ roomId: name, passcode: code, ticket, hostSession: payload.hostSession })) {
         attempts.set(user.id, Math.max(0, (attempts.get(user.id) || 1) - 1))
@@ -440,13 +456,16 @@ io.on('connection', socket => {
     if (!name || room) return
     if (stoppedHosts.has(data.hostSession)) return fail('Session ended.')
     const owner = socket.data.user.id
+    try {
+      if (retired.has(name, data.passcode)) return fail('Room closed. Select Change and use a new passcode.')
+    } catch { return fail('Could not verify room access. Check server storage.') }
     const previous = rooms.get(name)
     if (previous && (previous.streamer || previous.owner !== owner || previous.passcode !== data.passcode)) {
       return fail('This room is in use. Try a different name.', previous.owner === owner && previous.passcode === data.passcode)
     }
     try {
       room = previous || {
-        name, owner, passcode: data.passcode, viewers: new Set(),
+        name, owner, createdAt:Date.now(), passcode: data.passcode, viewers: new Set(),
         history: openHistory(owner, name, data.passcode, historySecret), barkStartTime: null
       }
     } catch {
@@ -471,6 +490,7 @@ io.on('connection', socket => {
     const name = data.roomId
     if (!name || room) return
     const target = rooms.get(name)
+    if (target?.locked) return fail('This room is locked to new viewers.', true)
     if (!target) { fail('Waiting for the camera to start.', true); return true }
     if (target.passcode !== data.passcode) return fail('Check the room passcode and try again.')
     room = target
@@ -501,6 +521,10 @@ io.on('connection', socket => {
     if (!Number.isInteger(barkThreshold) || barkThreshold < 5 || barkThreshold > 80 ||
         !Number.isInteger(confidence) || confidence < 5 || confidence > 95) return
     const values = { barkThreshold, confidence }
+    if (settings.motion !== undefined) {
+      if (!['Off','Low','Medium','High'].includes(settings.motion)) return
+      values.motion = settings.motion
+    }
     if (camera()) {
       room.settings = values
       notify('detection-settings', values)
@@ -527,25 +551,33 @@ io.on('connection', socket => {
     room.barkStartTime = Date.now()
     notify('bark-status-update', { isBarking: true, barkStartTime: room.barkStartTime })
   })
-  socket.on('bark-stop', (event, ack) => {
+  socket.on('motion-start', () => {
+    if (!camera() || room.moving) return
+    room.moving = true
+    notify('motion-status', true)
+  })
+  socket.on('motion-stop', (event, ack) => saveEvent('motion', event, ack))
+  socket.on('bark-stop', (event, ack) => saveEvent('bark', event, ack))
+  function saveEvent(type, event, ack) {
     if (!camera()) return
     // Accept older camera clients during a rolling update.
     const now = Date.now()
-    if (!event && room.barkStartTime) event = { id: String(room.barkStartTime), startTime: room.barkStartTime, endTime: now }
+    if (type === 'bark' && !event && room.barkStartTime) event = { id: String(room.barkStartTime), startTime: room.barkStartTime, endTime: now }
     if (!event) return
     try {
-      const saved = room.history.append(event)
+      const saved = room.history.append({ ...event, type })
       if (!saved) return
       if (saved !== true) {
-        room.barkStartTime = null
-        notify('bark-event', saved)
-        socket.emit('bark-event', saved)
+        if (type === 'motion') room.moving = false
+        else room.barkStartTime = null
+        notify(type + '-event', saved)
+        socket.emit(type + '-event', saved)
       }
       if (typeof ack === 'function') ack()
     } catch {
       socket.emit('history-error')
     }
-  })
+  }
 
   socket.on('webrtc-offer', ({ viewerId, offer } = {}) => {
     if (camera() && room.viewers.has(viewerId)) io.to(viewerId).emit('webrtc-offer', { streamerId: socket.id, offer })
@@ -585,6 +617,7 @@ io.on('connection', socket => {
       room.night = false
       room.music = false
       room.settings = null
+      room.moving = false
       room.barkStartTime = null
       notify('streamer-disconnected')
       room.expiry = setTimeout(() => {
@@ -621,13 +654,13 @@ async function bootstrapAdmin() {
 
   const passwordHash = await hashPassword(ADMIN_PASSWORD);
   userStore.createUser({ email: ADMIN_EMAIL, passwordHash, isAdmin: true, active: true });
-  console.log(`👑 Bootstrapped initial admin account: ${ADMIN_EMAIL.trim().toLowerCase()}`);
+  console.log('Bootstrapped initial admin account.');
 }
 
 const PORT = process.env.PORT || 3000;
 
 bootstrapAdmin().then(() => {
   server.listen(PORT, process.env.HOST || '0.0.0.0', () => {
-    console.log(`PawWatch listening on port ${PORT}`)
+    console.log(`PawWatch listening on port ${server.address().port}`)
   });
 });

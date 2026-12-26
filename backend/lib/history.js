@@ -18,10 +18,12 @@ function openHistory(owner, room, passcode, secret, dir = path.join(__dirname, '
           logs.push(event)
           seen.add(event.id)
         }
-      } catch { console.warn('Skipped incomplete bark record') }
+      } catch { console.warn('Skipped incomplete activity record') }
     }
   }
-  let total = logs.reduce((n, event) => n + event.duration, 0)
+  const motionLogs = logs.filter(e => e.type === 'motion')
+  const barkLogs = logs.filter(e => e.type !== 'motion')
+  let total = barkLogs.reduce((n, event) => n + event.duration, 0)
   const marker = file + '.away'
   let awaySince = fs.existsSync(marker) ? Number(fs.readFileSync(marker, 'utf8')) : null
   return {
@@ -29,18 +31,20 @@ function openHistory(owner, room, passcode, secret, dir = path.join(__dirname, '
       fs.writeFileSync(marker, String(time), { mode: 0o600 })
       awaySince = time
     },
-    snapshot: () => ({ awaySince, barkLogs: logs, totalBarkDuration: total }),
-    append({ id, startTime, endTime, peak }) {
+    snapshot: () => ({ awaySince, barkLogs, motionLogs, totalBarkDuration: total }),
+    append({ id, startTime, endTime, peak, type }) {
       if (seen.has(id)) return true
       if (typeof id !== 'string' || !id || id.length > 64 ||
           !Number.isSafeInteger(startTime) || !Number.isSafeInteger(endTime) ||
           startTime < 0 || endTime < startTime || endTime > 8640000000000000) return false
       const entry = { id, startTime, endTime, duration: Math.max(1, Math.round((endTime - startTime) / 1000)) }
       if (Number.isInteger(peak) && peak >= 0 && peak <= 100) entry.peak = peak
+      if (type === 'motion') entry.type = type
       fs.appendFileSync(file, '\n' + JSON.stringify(entry), { mode: 0o600 })
-      logs.push(entry)
+      if (entry.type) motionLogs.push(entry)
+      else barkLogs.push(entry)
       seen.add(id)
-      total += entry.duration
+      if (!entry.type) total += entry.duration
       return entry
     }
   }

@@ -4,9 +4,11 @@ import { io } from 'socket.io-client'
 import { Camera, CameraOff, Mic, MicOff, RefreshCw, XCircle, KeyRound, SlidersHorizontal, Scan, Users, Activity, BatteryCharging } from 'lucide-react'
 
 import Detection from './Detection'
+import { newest, timeline } from '../activity'
 import ActivityPanel from './Activity'
 import Classifier from '../classifier.worker?worker'
 import { Tool } from './Viewer'
+import { monitorMotion } from '../motion'
 import { detector } from '../bark'
 import { useLastRoom, useWakeLock, onResume, rtcConfig, receiveIce, applyRemote } from '../monitor'
 
@@ -55,18 +57,23 @@ function Streamer({ roomId, passcode, ticket, onExit }) {
   })
   const [barkThreshold, setBarkThreshold] = useState(settings.barkThreshold ?? 15)
   const [confidence, setConfidence] = useState(settings.confidence ?? 30)
-  function changeSettings({ confidence, barkThreshold }) {
+  const [motion, setMotion] = useState('Off')
+  const [moving, setMoving] = useState(false)
+  const motionRef = useRef('Off')
+  function changeSettings({ confidence, barkThreshold, motion }) {
+    if (motion !== undefined) setMotion(motion)
     setBarkThreshold(barkThreshold)
     setConfidence(confidence)
   }
   const confidenceRef = useRef(confidence)
   useEffect(() => {
+    motionRef.current = motion
     confidenceRef.current = confidence
-    if (socketRef.current?.connected) socketRef.current.emit('detection-settings', { confidence, barkThreshold })
+    if (socketRef.current?.connected) socketRef.current.emit('detection-settings', { confidence, barkThreshold, motion })
     try { localStorage.setItem(key, JSON.stringify({ confidence, barkThreshold })) } catch {}
-  }, [confidence, barkThreshold, key])
+  }, [confidence, barkThreshold, motion, key])
   const [isBarking, setIsBarking] = useState(false)
-  const [localBarkLogs, setLocalBarkLogs] = useState([])
+  const [activityLogs, setActivityLogs] = useState([])
 
   const socketRef = useRef(null)
   const localVideoRef = useRef(null)
@@ -93,7 +100,8 @@ function Streamer({ roomId, passcode, ticket, onExit }) {
   // Initialize media capturing and socket connections
   useEffect(() => {
     let active = true, ready = false, barking = false
-    let retry, resend, recover, worker
+    let retry, resend, recover, worker, stopMotion, motionActive = false
+    setMoving(false)
     setModel("Loading…")
     setWarning('')
     setIsBarking(false)
@@ -165,13 +173,14 @@ function Streamer({ roomId, passcode, ticket, onExit }) {
         socket.on('room-created', data => {
           ready = true
           socket.emit('night-vision-status', { success:true, on:!!night.current })
-          socket.emit('detection-settings', { confidence: confidenceRef.current, barkThreshold: thresholdRef.current })
+          socket.emit('detection-settings', { confidence: confidenceRef.current, barkThreshold: thresholdRef.current, motion: motionRef.current })
           remember(roomId, data.ticket)
           setCode(data.passcode)
           setSince(data.barkStats.awaySince)
-          setLocalBarkLogs(data.barkStats.barkLogs.slice().reverse())
+          setActivityLogs(timeline(data.barkStats))
           setStatus('streaming')
           flush()
+          if (motionActive) socket.emit('motion-start')
           if (barking) socket.emit('bark-start')
         })
         socket.on('room-error', ({ message, retry: again }) => {
@@ -277,18 +286,33 @@ function Streamer({ roomId, passcode, ticket, onExit }) {
         socket.on('detection-settings', changeSettings)
         socket.on('away-since', setSince)
         socket.on('history-error', () => setWarning('History storage unavailable. Retrying…'))
-        socket.on('bark-event', event => {
-          setLocalBarkLogs(old => [event, ...old])
+        for (const type of ['bark','motion']) socket.on(type + '-event', event => {
+          setActivityLogs(old => [event, ...old].sort(newest))
         })
         const flush = () => {
           if (!ready || !socket.connected) return
           for (const event of pending.current.values()) {
-            socket.timeout(5000).emit('bark-stop', event, err => {
+            socket.timeout(5000).emit(event.type === 'motion' ? 'motion-stop' : 'bark-stop', event, err => {
               if (!err) pending.current.delete(event.id)
             })
           }
         }
         resend = setInterval(flush, 10000)
+        stopMotion = monitorMotion(localVideoRef.current, stream.getVideoTracks()[0], () => motionRef.current,
+          () => {
+            motionActive = true
+            setMoving(true)
+            if (ready) socket.emit('motion-start')
+          }, event => {
+            motionActive = false
+            if (active) setMoving(false)
+            const id = crypto.randomUUID()
+            pending.current.set(id, { ...event, type:'motion', id })
+            flush()
+          }, () => {
+            setMotion('Off')
+            setWarning('Motion detection unavailable. Check the camera and try again.')
+          })
         try {
           const context = new AudioContext({ sampleRate: 16000 })
           audioCtxRef.current = context
@@ -388,6 +412,7 @@ function Streamer({ roomId, passcode, ticket, onExit }) {
       clearTimeout(retry)
       clearTimeout(recover)
       worker?.terminate()
+      stopMotion?.()
       clearInterval(resend)
       remove()
       cleanup()
@@ -668,10 +693,10 @@ function Streamer({ roomId, passcode, ticket, onExit }) {
     </div>}
     {musicOn && <button className="glass music-stop" onClick={()=>playSound('music', {on:false})}>Stop calm music</button>}
     <div className="host-badges">
-      <button className={'glass activity ' + (isBarking ? 'detected' : '')} onClick={() => open('Camera activity')}>
-        <Activity size={18}/> {isBarking ? 'Possible bark' : 'Camera activity'} · {localBarkLogs.length}
+      <button className={'glass activity ' + (isBarking || moving ? 'detected' : '')} onClick={() => open('Camera activity')}>
+        <Activity size={18}/> {isBarking ? 'Possible bark' : moving ? 'Motion now' : 'Camera activity'} · {activityLogs.length}
       </button>
-      <button className="glass activity" onClick={() => open('Bark detection')}>
+      <button className="glass activity" onClick={() => open('Detection settings')}>
         <span className="bar"><i style={{width:volume+'%'}}/></span>
         {isAudioMuted || needsAudio ? 'Paused' : model}
       </button>
@@ -683,17 +708,17 @@ function Streamer({ roomId, passcode, ticket, onExit }) {
       <Tool icon={isVideoMuted ? CameraOff : Camera} label={isVideoMuted?'Resume camera':'Pause camera'} onClick={toggleVideo} active={isVideoMuted}/>
       <Tool icon={RefreshCw} label="Switch camera" onClick={switchCamera}/>
       <Tool icon={Scan} label={fill?'Fit preview':'Fill preview'} onClick={() => setFill(!fill)}/>
-      <Tool icon={SlidersHorizontal} label="Bark detection" onClick={() => open('Bark detection')}/>
+      <Tool icon={SlidersHorizontal} label="Detection settings" onClick={() => open('Detection settings')}/>
       <Tool icon={KeyRound} label="Room and power" onClick={() => open('Room details')}/>
     </nav>
     <dialog ref={panelRef} aria-label={panel} onClick={e => { if (e.target === panelRef.current) panelRef.current.close() }}>
       <div className="sheet-head"><h2 className="text-xl font-bold">{panel}</h2>
           <Tool label="Close" icon={XCircle} onClick={() => panelRef.current.close()}/></div>
       <section key={panel} className="sheet-body">
-        {panel === 'Camera activity' && <ActivityPanel logs={localBarkLogs} barking={isBarking} since={since}
+        {panel === 'Camera activity' && <ActivityPanel logs={activityLogs} moving={moving} barking={isBarking} since={since}
           onMark={() => socketRef.current?.connected && socketRef.current.emit('mark-away')}/>}
-        {panel === 'Bark detection' && <div className="settings">
-          <Detection values={{confidence,barkThreshold}} change={changeSettings} volume={volume} score={score}/>
+        {panel === 'Detection settings' && <div className="settings">
+          <Detection values={{confidence,barkThreshold,motion}} change={changeSettings} volume={volume} score={score}/>
           {model==='Unavailable' && <button onClick={()=>setRestart(n=>n+1)}>Retry monitoring</button>}
         </div>}
         {panel === 'Room details' && <div className="settings">

@@ -83,6 +83,7 @@ function Login() {
           <div className="mt-6 p-4 rounded-xl bg-dark-950/60 border border-slate-800/40 text-[11px] text-slate-500 leading-relaxed">
             Don't have an account? Ask your administrator to create one for you.
           </div>
+          <a className="block text-center text-sm mt-4 underline" href="/master">Master admin</a>
         </div>
       </div>
     </div>

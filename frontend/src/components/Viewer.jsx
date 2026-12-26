@@ -6,7 +6,9 @@ import { applyRemote, receiveIce, rtcConfig, onResume, useLastRoom, useWakeLock 
 import './viewer.css'
 
 import { useListening } from '../useListening'
+import { useAlerts } from './Alerts'
 import Detection from './Detection'
+import { newest, timeline } from '../activity'
 import ActivityPanel from './Activity'
 
 export function Tool({ label, icon: Icon, onClick, active, disabled }) {
@@ -70,6 +72,8 @@ export default function Viewer({ roomId, passcode, ticket, adminSession, onExit 
   const [notice, setNotice] = useState('')
   const { audio, listening, setListening, background, setBackground, mix, setMix, volume, adjust } = useListening(setNotice)
   const [logs, setLogs] = useState([])
+  const [moving, setMoving] = useState(false)
+  const { controls, alertFor } = useAlerts()
   const [barking, setBarking] = useState(false)
   const [settings, setSettings] = useState(null)
   const [since, setSince] = useState(null)
@@ -83,6 +87,7 @@ export default function Viewer({ roomId, passcode, ticket, adminSession, onExit 
   }, [notice])
 
   useEffect(() => {
+    setMoving(false)
     setBarking(false)
     setDevices({})
     setSettings(null)
@@ -144,8 +149,10 @@ export default function Viewer({ roomId, passcode, ticket, adminSession, onExit 
     socket.on('connect_error', err => setStatus(err.message === 'Unauthorized' ? 'Please sign in again.' : 'Reconnecting…'))
     socket.on('disconnect', reason => {
       joined = false
+      setSettings(null)
       host = null
       closePeer()
+      setMoving(false)
       setBarking(false)
       setStatus('Reconnecting…')
       if (!stopped && reason === 'io server disconnect') socket.connect()
@@ -165,7 +172,8 @@ export default function Viewer({ roomId, passcode, ticket, adminSession, onExit 
       if (!adminSession && saved) remember(roomId, saved)
       host = streamerId
       setSince(barkStats.awaySince)
-      setLogs(barkStats.barkLogs.slice().reverse())
+      setLogs(timeline(barkStats))
+      setMoving(!!barkStats.moving)
       setBarking(barkStats.isBarking)
       setStatus(host ? 'Starting video…' : 'Waiting for the camera…')
       if (host) schedule()
@@ -173,14 +181,23 @@ export default function Viewer({ roomId, passcode, ticket, adminSession, onExit 
     socket.on('detection-settings', setSettings)
     socket.on('detection-meter', setMeter)
     socket.on('away-since', setSince)
-    socket.on('bark-status-update', data => setBarking(data.isBarking))
-    socket.on('bark-event', event => {
-      setBarking(false)
-      setLogs(old => [event, ...old])
+    socket.on('bark-status-update', data => {
+      setBarking(data.isBarking)
+      if (data.isBarking) alertFor('bark')
+    })
+    socket.on('motion-status', active => {
+      setMoving(active)
+      if (active) alertFor('motion')
+    })
+    for (const type of ['bark','motion']) socket.on(type + '-event', event => {
+      if (type === 'motion') setMoving(false)
+      else setBarking(false)
+      setLogs(old => [event, ...old].sort(newest))
     })
     socket.on('streamer-disconnected', () => {
       host = null
       closePeer()
+      setMoving(false)
       setBarking(false)
       setSettings(null)
       setDevices({})
@@ -318,11 +335,11 @@ export default function Viewer({ roomId, passcode, ticket, adminSession, onExit 
       {access["reconnect"] && <button onClick={() => { setStatus('Connecting…'); retry(x => x + 1) }}><RefreshCw size={16}/> Retry</button>}
     </div>}
     <div className="viewer-tools">
-      {access.history && <button className={'glass activity ' + (barking ? 'detected' : '')} onClick={() => open('Camera activity')}>
-        {barking ? <AudioLines size={16}/> : <History size={16}/>} {barking ? 'Barking now' : 'Camera activity · ' + logs.length}
+      {access.history && <button className={'glass activity ' + (barking || moving ? 'detected' : '')} onClick={() => open('Camera activity')}>
+        {barking ? <AudioLines size={16}/> : <History size={16}/>} {barking ? 'Barking now' : moving ? 'Motion now' : 'Camera activity · ' + logs.length}
       </button>}
-      {access.detection && <button className="glass activity" onClick={() => open('Bark detection')} disabled={!live || !settings}>
-        <SlidersHorizontal size={16}/>Bark settings
+      {access.detection && <button className="glass activity" onClick={() => open('Detection settings')} disabled={!settings}>
+        <SlidersHorizontal size={16}/>Detection settings
       </button>}
     </div>
     {notice && <p className="toast glass" role="status">{notice}</p>}
@@ -364,16 +381,17 @@ export default function Viewer({ roomId, passcode, ticket, adminSession, onExit 
       <section key={panel} className="sheet-body">
         {notice && <p role="status">{notice}</p>}
         {panel === 'Camera activity' ? <>
-          {access.detection && <button disabled={!live || !settings} onClick={()=>setPanel('Bark detection')}><SlidersHorizontal size={17}/> Bark detection</button>}
-          <ActivityPanel logs={logs} barking={barking} since={since}
+          {access.detection && <button disabled={!settings} onClick={()=>setPanel('Detection settings')}><SlidersHorizontal size={17}/> Detection settings</button>}
+          {access.history && controls}
+          <ActivityPanel moving={moving} logs={logs} barking={barking} since={since}
             onMark={access.away && live ? () => socketRef.current.volatile.emit('mark-away') : undefined}/>
-        </> : panel === 'Bark detection' ? <>
+        </> : panel === 'Detection settings' ? <>
           {live && meter && <p className="mb-3">Camera detector · {meter.state}</p>}
-          <Detection volume={meter?.volume} score={meter?.score} values={live ? settings : null} change={values => {
+          <Detection volume={meter?.volume} score={meter?.score} values={settings} change={values => {
           setSettings(values)
           if (socketRef.current.connected) socketRef.current.emit('detection-settings', values)
         }}/></> : <>
-          {access.detection && <button disabled={!live || !settings} onClick={()=>setPanel('Bark detection')}><SlidersHorizontal size={17}/> Bark detection</button>}
+          {access.detection && <button disabled={!settings} onClick={()=>setPanel('Detection settings')}><SlidersHorizontal size={17}/> Detection settings</button>}
           {access.listen && <div className="settings mb-4">
             {access.background && <>
             <p className="text-xs">Mute stops all sound. Your phone may pause the stream or other apps when you switch away.</p>

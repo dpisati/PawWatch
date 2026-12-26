@@ -11,6 +11,14 @@ export default function Detection({ values, change, volume, score }) {
   ]
   return <div className="settings">
     <p>These settings apply to everyone in this room. The camera checks sounds locally for barks and yips.</p>
+    {values.motion !== undefined && <div>
+      <h3 className="font-semibold text-white mb-2">Motion sensitivity</h3>
+      <div className="ranges">
+        {['Off','Low','Medium','High'].map(level => <button key={level} aria-pressed={values.motion===level}
+          onClick={()=>change({...values,motion:level})}>{level}</button>)}
+      </div>
+      <p className="text-xs mt-2">High picks up smaller movements. Any movement or changing light can trigger an event. Pausing video stops detection. No frames are saved.</p>
+    </div>}
     {fields.map(([name, key, value, max, reading, help]) =>
       <div key={key}>
         <label className="flex justify-between font-semibold text-white" htmlFor={key}>{name} <span>{value}%</span></label>
@@ -21,6 +29,6 @@ export default function Detection({ values, change, volume, score }) {
       </div>
     )}
     {score !== undefined && <p>Mic level {volume}% · Bark score {score}%</p>}
-    <button onClick={()=>change({confidence:30,barkThreshold:15})}>Reset thresholds</button>
+    <button onClick={()=>change({...values,confidence:30,barkThreshold:15})}>Reset bark thresholds</button>
   </div>
 }

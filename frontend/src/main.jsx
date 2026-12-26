@@ -1,3 +1,4 @@
+import Master from './components/Master'
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App.jsx'
@@ -10,7 +11,7 @@ window.addEventListener('beforeinstallprompt', event => {
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    <App />
+    {window.location.pathname.replace(/\/$/, "") === "/master" ? <Master /> : <App />}
   </React.StrictMode>,
 )
 
