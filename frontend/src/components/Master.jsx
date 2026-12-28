@@ -93,8 +93,8 @@ export default function Master() {
   const visible = rooms.filter(r => r.name.includes(filter.trim().toLowerCase()))
   return <main className="room-home min-h-screen px-4 py-8">
     <div className={'mx-auto admin ' + (session ? 'max-w-3xl' : 'max-w-md')}>
-      <div className="flex items-center justify-between mb-6">
-        <a className="wordmark" href="/"><img className="paw-symbol" src="/paw-camera.svg" width="36" height="36" alt=""/>PawWatch</a>
+      <div className="admin-heading flex items-center justify-between mb-6">
+        <a className="wordmark" href="/"><img className="paw-symbol" src="/about/terrier-mark.svg" width="36" height="36" alt=""/>PawWatch</a>
         {session && <button className="flex items-center gap-2 p-2" disabled={pending}
           onClick={()=>submit('logout', {})}><LogOut size={17}/>Sign out</button>}
       </div>

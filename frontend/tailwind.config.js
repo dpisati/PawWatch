@@ -8,16 +8,16 @@ export default {
     extend: {
       colors: {
         dark: {
-          950: '#030712',
-          900: '#0b0f19',
-          800: '#111827',
-          700: '#1f2937',
-          600: '#374151',
+          950: '#081d18',
+          900: '#103c34',
+          800: '#183e38',
+          700: '#24554a',
+          600: '#386f5e',
         },
         brand: {
-          primary: '#8b5cf6', // Violet
-          secondary: '#06b6d4', // Cyan
-          accent: '#ec4899', // Pink
+          primary: '#124d40',
+          secondary: '#f5dfac',
+          accent: '#af472a',
           success: '#10b981', // Emerald
           warning: '#f59e0b', // Amber
           danger: '#ef4444', // Red
