@@ -245,3 +245,42 @@
   }
 }
 .room-home .wordmark:focus-visible,.room-home .account-links button:focus-visible {outline:3px solid var(--rust); outline-offset:2px}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #102521;
+    --ink: #fff5df;
+    --rust: #ffab84;
+    --pine: #216a56;
+    --soft: #29473e;
+    --panel: #1e3831;
+    --muted: #c3d5c9;
+    --accent: #9adbc1;
+    --line: #415d52;
+  }
+  .paw-symbol { content: url("/about/terrier-outlined.svg"); }
+  .entry, .welcome .glass-card, .room-home .glass-card, .install { background: var(--panel); }
+  .kennel { background: radial-gradient(ellipse at 50% 78%, #58482f, transparent 72%), #253f35; }
+  .room-home { background: radial-gradient(ellipse at 20% 55%, #38402d, transparent 55%), var(--paper); }
+  .welcome .glass-card :is(label,p,svg), .kennel p, .room-entry aside p,
+  .room-home :is(.text-slate-400,.text-slate-500,.text-cyan-300),
+  .room-home footer, .admin p, .admin small { color: var(--muted); }
+  .welcome .glass-card form + div, .room-entry .glass-card > div:first-child,
+  .room-home .glass-card :is(form.rounded-xl,.border.rounded-xl:not(input)),
+  .room-home > header .account-links, .admin .tabs {
+    background: var(--paper);
+    color: var(--muted);
+    border-color: var(--line);
+  }
+  .room-home .wordmark, .room-home .glass-card :is(.text-brand-primary,.text-brand-accent,.text-brand-success),
+  .welcome a, .admin .tabs button[aria-pressed=false], .room-home footer a { color: var(--accent); }
+  .welcome .glass-input, .room-home .glass-input, .room-home .glass-card .glass-input {
+    background: #112822;
+    border-color: #577a6e;
+    color: var(--ink);
+  }
+  :is(.welcome,.room-home) .glass-input::placeholder { color: #a9c3b8; }
+  .room-home header button:hover, .room-home button.text-slate-400:hover { background: var(--soft); color: var(--ink); }
+  .room-home > header::before, .room-home .admin-heading::before { background: #102521de; }
+  .room-home .glass-card .text-brand-danger, .welcome [role=alert] { color: #ffb69b; }
+}

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" class="dark bg-dark-950 text-slate-100 overflow-x-hidden selection:bg-brand-primary/30 selection:text-brand-primary">
+<html lang="en" class="overflow-x-hidden selection:bg-brand-primary/30 selection:text-brand-primary">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -8,7 +8,13 @@
     <link rel="manifest" href="/manifest.webmanifest"/>
     <link rel="icon" href="/scottie-192.png"/>
     <link rel="apple-touch-icon" href="/scottie-192.png"/>
-    <meta name="theme-color" content="#f6f3ec"/>
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f3ec" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#102521" />
+    <style>
+      html { color-scheme: light dark; background: #f6f3ec; }
+      @media (prefers-color-scheme: dark) { html { background: #102521; } }
+    </style>
     <title>PawWatch · Pet monitor</title>
     
   </head>
