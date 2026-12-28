@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Lock, Unlock, LogOut, PawPrint, ShieldCheck, XCircle } from 'lucide-react'
+import { Lock, Unlock, LogOut, ShieldCheck, XCircle } from 'lucide-react'
 
 const time = stamp => new Date(stamp).toLocaleString([], { dateStyle:'short', timeStyle:'short' })
 
@@ -94,7 +94,7 @@ export default function Master() {
   return <main className="room-home min-h-screen px-4 py-8">
     <div className={'mx-auto admin ' + (session ? 'max-w-3xl' : 'max-w-md')}>
       <div className="flex items-center justify-between mb-6">
-        <a className="wordmark" href="/"><PawPrint fill="currentColor"/>PawWatch</a>
+        <a className="wordmark" href="/"><img className="paw-symbol" src="/paw-camera.svg" width="36" height="36" alt=""/>PawWatch</a>
         {session && <button className="flex items-center gap-2 p-2" disabled={pending}
           onClick={()=>submit('logout', {})}><LogOut size={17}/>Sign out</button>}
       </div>

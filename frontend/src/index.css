@@ -93,7 +93,7 @@
   padding:28px 12px 22px; justify-content:center;
 }
 .wordmark { display:flex; align-items:center; gap:8px; font-size:21px; font-weight:800; letter-spacing:-.05em }
-.wordmark svg { transform:rotate(-16deg); width:27px; height:27px }
+.wordmark .paw-symbol { width:36px; height:36px; margin:0; border-radius:11px; flex:none }
 .kennel h1 { font: bold clamp(44px,4.8vw,68px)/.97 Georgia,serif; letter-spacing:-.058em; margin:26px auto 16px }
 .kennel em { color:#af472a }
 .kennel p { font-size:15px; max-width:350px; padding-inline:10px; color:#40554a; line-height:1.5 }

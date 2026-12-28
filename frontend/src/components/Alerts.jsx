@@ -3,7 +3,7 @@ import { activityAlerts } from '../activity'
 
 async function notify(body) {
   const registration = await navigator.serviceWorker?.getRegistration()
-  const options = { body, icon:'/paw192.png' }
+  const options = { body, icon:'/paw-camera-192.png' }
   if (registration?.active && registration.showNotification) {
     await registration.showNotification('PawWatch', options)
   } else {

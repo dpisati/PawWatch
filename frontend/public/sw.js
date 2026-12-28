@@ -1,6 +1,6 @@
 // Keep login, credentials, live media and signaling entirely out of Cache Storage.
-const cacheName = 'pawwatch-shell-1'
-const files = ['/offline.html', '/paw192.png', '/scotties.webp']
+const cacheName = 'pawwatch-shell-2'
+const files = ['/offline.html', '/paw-camera-192.png', '/scotties.webp', '/paw-camera.svg']
 self.addEventListener('install', e => e.waitUntil(caches.open(cacheName).then(c => c.addAll(files))))
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(keys =>
   Promise.all(keys.filter(k => k.startsWith('pawwatch-shell-') && k !== cacheName).map(k => caches.delete(k))))))

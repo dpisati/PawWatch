@@ -7,7 +7,7 @@ import Welcome from './components/Welcome'
 import AdminPanel from './components/AdminPanel'
 import ChangePassword from './components/ChangePassword'
 import { AuthProvider, useAuth } from './context/AuthContext'
-import { PawPrint, LogOut, Users, KeyRound, Loader2 } from 'lucide-react'
+import { LogOut, Users, KeyRound, Loader2 } from 'lucide-react'
 
 function App() {
   return (
@@ -65,7 +65,7 @@ function MainApp() {
     <div className="room-home flex-grow flex flex-col min-h-screen">
         <header className="flex items-center justify-between px-3 sm:px-6 py-3 border-b">
           <button className="wordmark" aria-label="PawWatch home" onClick={() => setLobbyPanel('room')}>
-            <PawPrint fill="currentColor"/> PawWatch
+            <img className="paw-symbol" src="/paw-camera.svg" width="36" height="36" alt=""/> PawWatch
           </button>
           <div className="account-links">
             {user.isAdmin && (
