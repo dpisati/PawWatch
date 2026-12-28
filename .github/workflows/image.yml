@@ -1,0 +1,62 @@
+name: Publish PawWatch
+on: workflow_dispatch
+permissions:
+  contents: read
+env:
+  IMAGE: ghcr.io/dpisati/pawwatch
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - {runner: ubuntu-latest, arch: amd64}
+          - {runner: ubuntu-24.04-arm, arch: arm64}
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and test container
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          docker build -t "$IMAGE:latest" --label "org.opencontainers.image.revision=$GITHUB_SHA" .
+          docker run -d --name paw -p 127.0.0.1:3000:3000 -e ADMIN_EMAIL=test@example.org -e ADMIN_PASSWORD="$(openssl rand -hex 24)" "$IMAGE:latest"
+          curl --retry 10 --retry-connrefused --retry-delay 1 -fsS http://localhost:3000/ | grep PawWatch
+          curl -fsS http://localhost:3000/about/ | grep 'Self-hosted'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/api/auth/me)" = 401
+          docker save "$IMAGE:latest" | gzip > "pawwatch-$ARCH.tar.gz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pawwatch-${{ matrix.arch }}
+          path: pawwatch-*.tar.gz
+          retention-days: 1
+      - name: Push tested architecture
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag "$IMAGE:latest" "$IMAGE:$GITHUB_SHA-$ARCH"
+          docker push "$IMAGE:$GITHUB_SHA-$ARCH"
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - name: Publish portable images and multi-platform manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum pawwatch-*.tar.gz > SHA256SUMS
+          gh release create "docker-$GITHUB_RUN_NUMBER" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "PawWatch Docker · Build $GITHUB_RUN_NUMBER" --notes "Choose amd64 for Intel/AMD or arm64 for Apple Silicon and 64-bit ARM. Load the matching archive with docker load -i and follow the self-hosting guide at https://www.pisati.dev/pawwatch/install." pawwatch-*.tar.gz SHA256SUMS
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx imagetools create -t "$IMAGE:latest" -t "$IMAGE:$GITHUB_SHA" "$IMAGE:$GITHUB_SHA-amd64" "$IMAGE:$GITHUB_SHA-arm64"

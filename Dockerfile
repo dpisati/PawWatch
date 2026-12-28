@@ -1,7 +1,7 @@
 # ==========================================
 # STAGE 1: Build the React + Tailwind Frontend
 # ==========================================
-FROM node:20-alpine AS frontend-builder
+FROM node:22-alpine AS frontend-builder
 WORKDIR /app/frontend
 
 # Copy dependencies manifest
@@ -15,7 +15,8 @@ RUN npm run build
 # ==========================================
 # STAGE 2: Build Node.js Backend Server
 # ==========================================
-FROM node:20-alpine AS runner
+FROM node:22-alpine AS runner
+LABEL org.opencontainers.image.source="https://github.com/dpisati/PawWatch"
 WORKDIR /app/backend
 
 # Production node settings
@@ -24,7 +25,7 @@ ENV PORT=3000
 
 # Install production dependencies only
 COPY backend/package*.json ./
-RUN npm ci --only=production
+RUN npm ci --omit=dev
 
 # Copy backend server script
 COPY backend/ ./
