@@ -26,7 +26,10 @@ jobs:
           docker build -t "$IMAGE:latest" --label "org.opencontainers.image.revision=$GITHUB_SHA" .
           docker run -d --name paw -p 127.0.0.1:3000:3000 -e ADMIN_EMAIL=test@example.org -e ADMIN_PASSWORD="$(openssl rand -hex 24)" "$IMAGE:latest"
           curl --retry 10 --retry-all-errors --retry-delay 1 -fsS http://localhost:3000/ | grep PawWatch
-          curl -fsS http://localhost:3000/about/ | grep 'Self-hosted'
+          curl -fsS http://localhost:3000/about/ -o /tmp/paw-about.html
+          grep -q 'class="album"' /tmp/paw-about.html
+          grep -q 'id="phone"' /tmp/paw-about.html
+          curl -fsS http://localhost:3000/about/paw-camera.svg -o /dev/null
           test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/api/auth/me)" = 401
           docker save "$IMAGE:latest" | gzip > "pawwatch-$ARCH.tar.gz"
       - uses: actions/upload-artifact@v4
