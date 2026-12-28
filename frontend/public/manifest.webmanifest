@@ -7,7 +7,7 @@
   "background_color": "#f6f3ec",
   "theme_color": "#f6f3ec",
   "icons": [
-    {"src":"/paw-camera-192.png","type":"image/png","sizes":"192x192"},
-    {"src":"/paw-camera-512.png","type":"image/png","sizes":"512x512","purpose":"any maskable"}
+    {"src":"/scottie-192.png","type":"image/png","sizes":"192x192"},
+    {"src":"/scottie-512.png","type":"image/png","sizes":"512x512","purpose":"any maskable"}
   ]
 }
