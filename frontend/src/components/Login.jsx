@@ -84,6 +84,7 @@ function Login() {
             Don't have an account? Ask your administrator to create one for you.
           </div>
           <a className="block text-center text-sm mt-4 underline" href="/master">Master admin</a>
+          <a className="block text-center text-sm mt-4 underline" href="/about/">About PawWatch · Self-host with Docker</a>
         </div>
       </div>
     </div>
