@@ -77,20 +77,18 @@ function MainApp() {
             <img className="paw-symbol" src="/about/terrier-mark.svg" width="36" height="36" alt=""/> PawWatch
           </button>
           <div className="account-links">
-            <Settings onPassword={() => setLobbyPanel('password')}/>
+            <Settings showLabel onPassword={() => setLobbyPanel('password')}/>
             {user.isAdmin && (
               <button
                 onClick={() => setLobbyPanel('admin')}
-                title={t("Admin panel")}
-                className="p-2 rounded-lg hover:bg-slate-800/60 text-slate-400 hover:text-white transition-colors"
+                aria-label={t("Manage access")} title={t("Manage access")}
               >
-                <Users size={18} /><span>{t("Admin panel")}</span>
+                <Users size={18} /><span>{t("Manage access")}</span>
               </button>
             )}
             <button
               onClick={logout}
               aria-label={t("Log out")} title={`${t("Log out")} (${user.email})`}
-              className="p-2 rounded-lg hover:bg-slate-800/60 text-slate-400 hover:text-white transition-colors"
             >
               <LogOut size={18} /><span>{t("Log out")}</span>
             </button>

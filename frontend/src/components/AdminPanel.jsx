@@ -6,7 +6,7 @@ import { useAuth } from '../context/AuthContext'
 
 function AdminPanel({ onClose, onWatch }) {
   const { user } = useAuth()
-  const [people, setPeople] = useState(false)
+  const [people, setPeople] = useState(true)
   const [config, setConfig] = useState({})
   const [users, setUsers] = useState([])
   const [loading, setLoading] = useState(true)

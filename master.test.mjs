@@ -132,4 +132,16 @@ test('master authentication, permissions and room lifecycle', { timeout:30000 },
   assert.equal((await api('master/rooms/'+newInfo.id,{action:'close',confirm:newInfo.id},master)).status,200)
   await disconnect
   assert.deepEqual(await list(),[])
+
+  await t.test('account password survives restart with original bootstrap settings', async () => {
+    const newPassword = randomUUID()
+    const change = await api('auth/change-password', { currentPassword:account.password, newPassword }, { cookie })
+    assert.equal(change.status, 200)
+    assert.equal((await api('auth/me', undefined, { cookie })).status, 401)
+    assert.equal((await api('auth/me', undefined, { cookie:getCookie(change) })).status, 200)
+    await stop()
+    await start(true)
+    assert.equal((await api('auth/login', account)).status, 401)
+    assert.equal((await api('auth/login', { ...account, password:newPassword })).status, 200)
+  })
 })

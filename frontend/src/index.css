@@ -225,10 +225,6 @@
 .room-entry form > div { min-width:0 }
 .room-entry .glass-card,.room-entry aside { min-width:0 }
 .room-home > header .account-links { padding:4px; gap:2px; border-radius:30px }
-.room-home > header .account-links button { padding:10px; gap:9px }
-@media(min-width:761px) {
-  .room-home > header .account-links button { padding:12px 18px }
-}
 .watch button.music-stop { position:absolute; top:calc(var(--top) + 112px); left:14px; padding:8px 14px; font-size:14px }
 
 .kennel .wordmark .paw-symbol {position:static;margin:0;width:36px;height:36px}
@@ -313,9 +309,25 @@ html[data-theme="dark"] .room-home .glass-card .text-brand-danger, html[data-the
 .room-home footer a:hover { text-decoration:underline }
 .room-home .admin-heading { gap:8px; flex-wrap:wrap }
 .room-home .admin-heading .paw-theme { margin-left:auto }
-.room-home > header .account-links .paw-theme { background:none; border:none; border-radius:50%; flex:none; width:44px; height:44px; padding:0 }
-.room-home > header .paw-theme svg { flex:none; width:19px; height:19px }
+/* One control style for preferences, access and sign-out. */
+.room-home > header .account-links button {
+  flex:none;
+  height:44px;
+  padding:0 16px;
+  color:var(--ink);
+  background:transparent;
+  border:0;
+  border-radius:999px;
+  box-shadow:none;
+  white-space:nowrap;
+  transition:background-color .15s, color .15s;
+}
+.room-home > header .account-links button svg { width:18px; height:18px; flex:none }
+.room-home > header .account-links button:is(:hover,:focus-visible) { background:var(--soft); color:var(--accent) }
 .room-home > header .account-links button:focus-visible { outline-offset:-3px }
+@media(max-width:880px) {
+  .room-home > header .account-links button { width:40px; min-width:40px; height:40px; min-height:40px; padding:0 }
+}
 .paw-theme:focus-visible,.paw-confirm button:focus-visible { outline:3px solid var(--accent); outline-offset:3px }
 .paw-confirm {
   margin:auto;
@@ -343,15 +355,12 @@ html[data-theme="dark"] .room-home .glass-card .text-brand-danger, html[data-the
 html:has(.paw-confirm[open]) { overflow:hidden }
 @media(max-width:880px) {
   .account-links span { display:none }
-  .room-home > header .account-links button { padding:8px }
 }
 @media(max-width:720px) {
   .room-home > header { padding:12px 14px 12px max(24px,env(safe-area-inset-left)); gap:8px }
   .room-home .wordmark { font-size:20px; gap:9px; padding:0 }
   .room-home .wordmark .paw-symbol { width:36px; height:36px }
   .room-home > header .account-links { padding:2px }
-  .room-home > header .account-links .paw-theme { width:40px; height:40px }
-  .room-home > header .account-links button { min-width:39px; min-height:40px }
   .room-home footer { gap:6px 16px; padding:8px 14px max(10px,env(safe-area-inset-bottom)) }
   .room-entry .glass-card { padding:16px }
   .room-entry .glass-card > div:first-child { margin-bottom:20px }
@@ -360,7 +369,6 @@ html:has(.paw-confirm[open]) { overflow:hidden }
   .room-home > header { padding-inline:max(20px,env(safe-area-inset-left)) 8px; gap:4px }
   .room-home .wordmark { font-size:19px; gap:7px }
   .room-home .wordmark .paw-symbol { width:32px; height:32px }
-  .room-home > header .account-links button { min-width:36px }
   .room-home > header .account-links { gap:0 }
 }
 @media(max-width:760px) and (max-height:720px) {
@@ -392,7 +400,6 @@ html[data-theme="dark"] .room-home .admin .text-red-800 { color:#ffb69b }
 .room-entry .glass-card button[aria-pressed] { gap:6px }
 @media(max-width:760px) {
   .room-entry h2 { font-size:clamp(17px,8.1cqw,30px) }
-  .room-home > header .account-links button { min-width:40px }
   .room-home > header .account-links { gap:4px }
 }
 @media(max-width:380px) {

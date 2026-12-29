@@ -9,7 +9,7 @@ export default function Settings({ showLabel = false, onPassword }) {
   const appearance = document.documentElement.dataset.appearance
   return <>
     <button className="paw-theme" type="button" title={label} aria-label={label} aria-haspopup="dialog" onClick={() => ref.current.showModal()}>
-      <Gear size={19} aria-hidden />{showLabel && label}
+      <Gear size={18} aria-hidden />{showLabel && <span>{label}</span>}
     </button>
     {createPortal(<dialog className="paw-confirm preferences" ref={ref} aria-label={label}
       onClick={e => { if (e.target === ref.current) ref.current.close() }}>
