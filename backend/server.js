@@ -24,9 +24,10 @@ const { rateLimit } = require('express-rate-limit')
 const { sealData, unsealData } = require('iron-session')
 const ticketOptions = { password: require('./lib/auth').ticketSecret, ttl: 30 * 86400 }
 
-const { randomUUID } = require('node:crypto')
+const { normalizeEmail, isEmail } = require('./lib/email')
+const { createHash, randomUUID } = require('node:crypto')
 const { features, permissions, validPatch } = require('./lib/permissions')
-const adminEmail = process.env.PAWWATCH_ADMIN_EMAIL?.trim().toLowerCase()
+const adminEmail = normalizeEmail(process.env.PAWWATCH_ADMIN_EMAIL)
 const manager = u => !!(u.isAdmin && (!adminEmail || u.email === adminEmail))
 const rights = u => permissions({ ...u, isAdmin: manager(u) })
 const stoppedHosts = new Set()
@@ -45,12 +46,12 @@ app.use(helmet({
 function allowed(req) {
   const origin = req.headers.origin
   if (!origin) return true
-  const expected = process.env.PUBLIC_ORIGIN || ((req.socket.encrypted || req.secure ? 'https://' : 'http://') + req.headers.host)
+  const expected = process.env.PUBLIC_ORIGIN?.trim().replace(/\/+$/, '') || ((req.socket.encrypted || req.secure ? 'https://' : 'http://') + req.headers.host)
   return origin === expected
 }
 app.use('/api', (req, res, next) => {
   res.set('Cache-Control', 'no-store')
-  if (!allowed(req)) return res.sendStatus(403)
+  if (!allowed(req)) return res.status(403).json({ error:'Site address mismatch. Check PUBLIC_ORIGIN on the server.' })
   next()
 })
 app.use(express.json({ limit: '16kb' }))
@@ -65,6 +66,18 @@ function toPublicUser(u) {
     permissions: rights(u), createdAt: u.createdAt }
 }
 
+// Keep logout scoped to one device, including after restart. Never store raw cookies.
+function sessionId(token) {
+  return createHash('sha256').update(token).digest('hex')
+}
+
+function sessionUser(payload, token) {
+  if (!payload) return null
+  const user = userStore.findById(payload.sub)
+  if (!user?.active || (payload.version || 0) !== (user.version || 0)) return null
+  return user.signedOut?.[sessionId(token)] ? null : user
+}
+
 // Attach req.user (if a valid session cookie for an active account is present)
 app.use((req, res, next) => {
   const token = req.cookies[COOKIE_NAME];
@@ -73,8 +86,8 @@ app.use((req, res, next) => {
     return next();
   }
   const payload = verifyToken(token);
-  const user = payload && userStore.findById(payload.sub);
-  req.user = user && user.active && (payload.version || 0) === (user.version || 0) ? user : null;
+  req.user = sessionUser(payload, token)
+  req.sessionExpiry = payload?.exp
   next();
 });
 
@@ -106,17 +119,27 @@ app.post('/api/auth/login', async (req, res) => {
     return res.status(403).json({ error: 'Your account has not been approved yet. Contact your administrator.' });
   }
 
-  const token = signToken(user);
+  const current = userStore.findById(user.id)
+  if (!current?.active || current.passwordHash !== user.passwordHash) {
+    return res.status(401).json({ error:'Invalid email or password.' })
+  }
+  const token = signToken(current);
   res.cookie(COOKIE_NAME, token, {
     httpOnly: true,
     secure: req.secure,
     sameSite: 'lax',
     maxAge: TOKEN_TTL_MS,
   });
-  res.json({ user: toPublicUser(user) });
+  res.json({ user: toPublicUser(current) });
 });
 
 app.post('/api/auth/logout', (req, res) => {
+  if (req.user) {
+    const signedOut = Object.fromEntries(Object.entries(req.user.signedOut || {})
+      .filter(([, expiry]) => expiry * 1000 > Date.now()))
+    signedOut[sessionId(req.cookies[COOKIE_NAME])] = req.sessionExpiry
+    userStore.updateUser(req.user.id, { signedOut })
+  }
   for (const socket of io.sockets.sockets.values()) {
     if (socket.data.token === req.cookies[COOKIE_NAME]) socket.disconnect()
   }
@@ -141,7 +164,9 @@ app.post('/api/auth/change-password', requireAuth, async (req, res) => {
   if (!valid) return res.status(401).json({ error: 'Current password is incorrect.' });
 
   const passwordHash = await hashPassword(newPassword);
-  const updated = userStore.updateUser(req.user.id, { passwordHash, version: (req.user.version || 0) + 1 })
+  const current = sessionUser(verifyToken(req.cookies[COOKIE_NAME]), req.cookies[COOKIE_NAME])
+  if (!current || current.passwordHash !== req.user.passwordHash) return res.status(401).json({error:'Session ended.'})
+  const updated = userStore.updateUser(req.user.id, { passwordHash, signedOut:{}, version: (req.user.version || 0) + 1 })
   disconnectUser(updated.id)
   res.cookie(COOKIE_NAME, signToken(updated), { httpOnly: true, secure: req.secure, sameSite: 'lax', maxAge: TOKEN_TTL_MS })
   res.json({ ok: true });
@@ -158,6 +183,7 @@ app.post('/api/admin/users', requireAuth, requireAdmin, async (req, res) => {
   if (typeof email !== 'string' || !email.trim() || typeof password !== 'string' || !password) {
     return res.status(400).json({ error: 'Email and password are required.' });
   }
+  if (!isEmail(email)) return res.status(400).json({ error:'Enter a valid email.' })
   if (adminEmail && isAdmin) return res.status(400).json({ error: 'Admin access is configured on the server.' })
   if (password.length < 8) {
     return res.status(400).json({ error: 'Password must be at least 8 characters.' });
@@ -292,9 +318,9 @@ io.use((socket, next) => {
   const cookies = parseCookieHeader(socket.handshake.headers.cookie);
   const token = cookies[COOKIE_NAME];
   const payload = token && verifyToken(token);
-  const user = payload && userStore.findById(payload.sub);
+  const user = sessionUser(payload, token)
 
-  if (!user || !user.active || (payload.version || 0) !== (user.version || 0)) {
+  if (!user) {
     return next(new Error('Unauthorized'));
   }
 
@@ -633,22 +659,25 @@ async function bootstrapAdmin() {
     }
     if (!existing) {
       const password = process.env.PAWWATCH_ADMIN_PASSWORD
-      if (!adminEmail.includes('@') || !password || password.length < 12) {
+      if (!isEmail(adminEmail) || !password || password.length < 12) {
         throw new Error('Set a dedicated admin email and a password of at least 12 characters.')
       }
       userStore.createUser({ email: adminEmail, passwordHash: await hashPassword(password), isAdmin: true, active: true })
     }
     return
   }
-  if (userStore.listUsers().length > 0) return;
-
   const { ADMIN_EMAIL, ADMIN_PASSWORD } = process.env;
+  if (userStore.listUsers().length > 0) {
+    if (ADMIN_EMAIL || ADMIN_PASSWORD) console.info('Saved accounts found. Initial admin variables do not reset passwords.')
+    return
+  }
   if (!ADMIN_EMAIL || !ADMIN_PASSWORD) {
     console.warn('⚠️  No users exist yet, and ADMIN_EMAIL/ADMIN_PASSWORD are not set.');
     console.warn('⚠️  Nobody will be able to log in until you set them (see docker-compose.yml) and restart.');
     return;
   }
 
+  if (!isEmail(ADMIN_EMAIL)) throw Error('Set ADMIN_EMAIL to a valid email address.')
   const passwordHash = await hashPassword(ADMIN_PASSWORD);
   userStore.createUser({ email: ADMIN_EMAIL, passwordHash, isAdmin: true, active: true });
   console.log('Bootstrapped initial admin account.');

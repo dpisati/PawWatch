@@ -73,7 +73,7 @@ Single quotes in the Compose environment file keep special characters such as `$
 | --- | --- |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Create the first administrator only when no users exist. You can remove these values after setup. Keep the Compose `.env` file in place. |
 | `PAWWATCH_ADMIN_EMAIL`, `PAWWATCH_ADMIN_PASSWORD` | Optional dedicated administrator for the normal login. The dedicated email takes precedence over the first pair and restricts administration to that account. Keep the email configured. A new address requires a password of at least 12 characters on creation. An existing address must already be an active administrator and retains its password. |
-| `PAWWATCH_MASTER_USERNAME`, `PAWWATCH_MASTER_PASSWORD` | Optional, only for the separate `/master` room panel. Keep both set on every start if enabled. Use a unique password of at least 12 characters. These credentials do not sign you into the normal app. |
+| `PAWWATCH_MASTER_EMAIL`, `PAWWATCH_MASTER_PASSWORD` | Optional, only for the separate `/master` room panel. Keep both set on every start if enabled. Use a unique password of at least 12 characters. These credentials do not sign you into the normal app. |
 | `PUBLIC_ORIGIN`, `TRUST_PROXY` | Behind a reverse proxy, set the exact browser origin, e.g. `https://pets.example.org` without a trailing slash. Include a non-default port. Restrict proxy trust to your actual proxy. See Deployment below. |
 | `JWT_SECRET` | Optional. A secret is generated and persisted when omitted. Changing the signing secret invalidates sessions. |
 | `SSL_KEY_PATH`, `SSL_CERT_PATH` | Only for HTTPS served directly by Node. Set both to mounted paths inside the container. |
@@ -81,10 +81,16 @@ Single quotes in the Compose environment file keep special characters such as `$
 
 ### Login troubleshooting
 
+Use **email and password** on both screens. The regular app at `/` uses saved accounts and a 30-day session. Signing out ends that browser session, including other tabs. Changing a password ends the other sessions for that account. The optional `/master` room panel has separate credentials and sessions lasting up to 30 minutes or until the server restarts. Sign out of each screen separately on shared devices.
+
+When upgrading, rename `PAWWATCH_MASTER_USERNAME` to `PAWWATCH_MASTER_EMAIL` and enter an email address. An existing email in the old key is accepted for migration only. A plain name will not enable the panel. Recreate the service after editing the file.
+
+
 - **Invalid email or password** — use the last password saved in the app. Confirm you opened the correct server and sign-in page. A room code is separate from the account password.
 - **Account not approved** — ask an active administrator to enable the account.
 - **Too many attempts** — wait one minute before retrying.
 - **Forbidden behind a proxy** — compare `PUBLIC_ORIGIN` to the address in the browser. An origin mismatch can reject requests before password verification.
+- **Session not saved** — allow cookies for this site and confirm the browser and API use the same origin.
 
 To check which account configuration the running container sees without displaying emails or secrets, run this from the Compose folder.
 
@@ -100,6 +106,24 @@ console.log('Configured email:', !email ? 'not set' :
   !account ? 'no matching account' : account.active ? 'active account' : 'inactive account')
 JS
 ```
+
+If your admin values are still configured, check them against the active administrator without printing any credentials. This uses the running container’s environment. Recreate the service first if you edited the file.
+
+```bash
+docker compose exec -T pet-monitor node admin-account.js check
+```
+
+#### Recover a saved administrator password
+
+Only use this if you administer the host and intend to replace a forgotten password. Back up the data folder. Set a new, unique password (12 or more characters, at most 72 bytes) and the **existing** administrator email in the appropriate pair above. The dedicated administrator pair takes precedence. Stop the service to avoid concurrent writes. This interrupts active rooms. Run the last command even if recovery fails.
+
+```bash
+docker compose stop pet-monitor
+docker compose run --rm --no-deps pet-monitor node admin-account.js reset
+docker compose up -d --force-recreate pet-monitor
+```
+
+This command only updates an existing active administrator. It cannot create or promote accounts. A change invalidates the account’s sessions and room tickets. Remove the bootstrap password from the environment after recovery and recreate the service. Keep the dedicated email if configured. The separate room panel is unaffected.
 
 A missing initial email is normal if you removed the bootstrap values. If the user count is unexpectedly zero, check the volume mount before proceeding. Compose maps `./data` to `/app/backend/data`. Back it up before moving the installation. **Do not delete it to troubleshoot login.**
 
@@ -174,7 +198,7 @@ Serve the app and Socket.IO through the same origin. For a reverse proxy, set `P
 
 Use **Master admin** on the sign-in page or open `/master` directly. This is a separate room management login. It cannot join a camera, access audio, read activity logs, retrieve codes or manage user accounts. Existing account administrators retain their separate supervised access described below.
 
-1. Set `PAWWATCH_MASTER_USERNAME` and `PAWWATCH_MASTER_PASSWORD` in the server environment. Use a unique password with at least 12 characters. Never put these values in the frontend or a `VITE_` variable. If either setting is missing or the password is too short, the master API is disabled. Master access does not bootstrap camera accounts.
+1. Set `PAWWATCH_MASTER_EMAIL` and `PAWWATCH_MASTER_PASSWORD` in the server environment. Use an email address and a unique password with at least 12 characters. Never put these values in the frontend or a `VITE_` variable. If either setting is missing or the password is too short, the master API is disabled. Master access does not bootstrap camera accounts.
 2. For Compose, put both entries in the project’s ignored `.env` and recreate the service with `docker compose up -d --build`. For manual startup, export both variables before starting Node or use an ignored `backend/.env` when starting from `backend/`. Restart after credential changes. Sessions end on restart.
 3. Use HTTPS or direct localhost for development. Behind a reverse proxy, preserve the external Host header, set the forwarded protocol correctly, overwrite incoming forwarded headers and configure `TRUST_PROXY` for only the trusted proxy addresses. If set, `PUBLIC_ORIGIN` must match the site origin exactly, with no trailing slash.
 4. Sign in to see room names, camera connection status, participant emails, join times and viewer counts. The list refreshes every five seconds. Sign out on shared devices. Master sessions expire after 30 minutes. Five failed logins from one IP within 15 minutes trigger a temporary rate limit.

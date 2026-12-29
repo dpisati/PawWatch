@@ -32,7 +32,7 @@ function AppGate() {
   }
 
   if (!user && unavailable) return <main className="welcome"><div className="text-center">
-    <p role="status">{t("Reconnecting to PawWatch…")}</p>
+    <p role="status">{t(typeof unavailable === "string" ? unavailable : "Reconnecting to PawWatch…")}</p>
     <button className="btn-primary mt-4" onClick={refresh}>{t("Retry")}</button>
   </div></main>
   if (!user) return <Welcome />
@@ -41,6 +41,7 @@ function AppGate() {
 }
 
 function MainApp() {
+  const [signingOut, setSigningOut] = useState(false)
   const [notice, setNotice] = useState("")
   const { user, logout, refresh } = useAuth()
   const [lobbyPanel, setLobbyPanel] = useState('room') // 'room' | 'admin' | 'password'
@@ -87,7 +88,12 @@ function MainApp() {
               </button>
             )}
             <button
-              onClick={logout}
+              disabled={signingOut}
+              onClick={async () => {
+                setSigningOut(true)
+                try { await logout() } catch (err) { setNotice(err.message) }
+                finally { setSigningOut(false) }
+              }}
               aria-label={t("Log out")} title={`${t("Log out")} (${user.email})`}
             >
               <LogOut size={18} /><span>{t("Log out")}</span>

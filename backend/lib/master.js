@@ -1,3 +1,4 @@
+const { normalizeEmail, isEmail } = require('./email')
 const express = require('express')
 const { rateLimit } = require('express-rate-limit')
 const { createHash, randomBytes, timingSafeEqual } = require('node:crypto')
@@ -10,14 +11,15 @@ const cookie = 'pawwatch_master'
 // Separate from account login. A master session cannot authenticate a socket.
 function masterPanel({ rooms, peerInfo, disconnect, close }) {
   const router = express.Router()
-  const username = process.env.PAWWATCH_MASTER_USERNAME?.trim()
+  // Accept the previous key only when it already contains an email.
+  const email = normalizeEmail(process.env.PAWWATCH_MASTER_EMAIL || process.env.PAWWATCH_MASTER_USERNAME)
   const password = process.env.PAWWATCH_MASTER_PASSWORD
-  if (!username || !password || password.trim().length < 12) {
+  if (!isEmail(email) || !password || password.trim().length < 12) {
     router.use((req, res) => res.status(503).json({ error:'Master access is not configured.' }))
     return router
   }
 
-  const credentials = digest(JSON.stringify([username, password]))
+  const credentials = digest(JSON.stringify([email, password]))
   const sessions = new Map()
   const expire = () => {
     for (const [id, session] of sessions) if (session.expires <= Date.now()) sessions.delete(id)
@@ -44,10 +46,10 @@ function masterPanel({ rooms, peerInfo, disconnect, close }) {
     standardHeaders:true, legacyHeaders:false,
     message:{ error:'Too many attempts. Try again in 15 minutes.' }
   }), (req, res) => {
-    const { username, password } = req.body || {}
-    if (typeof username !== 'string' || typeof password !== 'string' ||
-        !timingSafeEqual(credentials, digest(JSON.stringify([username.trim(), password])))) {
-      return res.status(401).json({ error:'Invalid username or password.' })
+    const { email, password } = req.body || {}
+    if (!isEmail(email) || typeof password !== 'string' ||
+        !timingSafeEqual(credentials, digest(JSON.stringify([normalizeEmail(email), password])))) {
+      return res.status(401).json({ error:'Invalid email or password.' })
     }
     sessions.delete(req.cookies[cookie])
     const id = token()
@@ -80,7 +82,7 @@ function masterPanel({ rooms, peerInfo, disconnect, close }) {
       const peer = peerInfo(id)
       return peer && { id:peer.id, email:peer.email, joinedAt:peer.joinedAt }
     }
-    res.json({ ...req.master, rooms:Array.from(rooms.values(), room => ({
+    res.json({ ...req.master, remainingMs:req.master.expires - Date.now(), rooms:Array.from(rooms.values(), room => ({
       id:room.id, name:room.name, locked:!!room.locked, createdAt:room.createdAt,
       host:participants(room.streamer), viewers:[...room.viewers].map(participants).filter(Boolean)
     })) })

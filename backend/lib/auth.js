@@ -36,7 +36,7 @@ function verifyPassword(password, hash) {
 }
 
 function signToken(user) {
-  return jwt.sign({ sub: user.id, version: user.version || 0 }, JWT_SECRET, { expiresIn: TOKEN_TTL });
+  return jwt.sign({ sub: user.id, version: user.version || 0 }, JWT_SECRET, { jwtid: crypto.randomUUID(), expiresIn: TOKEN_TTL });
 }
 
 function verifyToken(token) {

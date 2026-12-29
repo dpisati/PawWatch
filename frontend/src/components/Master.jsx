@@ -15,8 +15,9 @@ async function request(path, body, csrf) {
     cache:'no-store', method:body ? 'POST' : 'GET', headers,
     body:body && JSON.stringify(body)
   })
-  const data = await response.json()
+  const data = await response.json().catch(() => ({}))
   if (!response.ok) throw Object.assign(new Error(data.error || 'Request failed.'), { status:response.status })
+  if (path === 'rooms' ? !Array.isArray(data.rooms) : !(data.ok || data.csrf)) throw Error()
   return data
 }
 
@@ -28,40 +29,64 @@ export default function Master() {
   const [available, setAvailable] = useState(false)
   const [filter, setFilter] = useState('')
   const sequence = useRef(0)
+  const submitting = useRef(false)
+  const [offline, setOffline] = useState(false)
 
-  async function refresh() {
+  async function refresh(afterLogin = false) {
+    if (submitting.current && !afterLogin) return
     const current = ++sequence.current
     try {
       const data = await request('rooms')
       if (sequence.current !== current) return
+      setOffline(false)
       setAvailable(true)
-      setSession(data)
+      setSession({ ...data, expires: data.remainingMs == null ? data.expires : Date.now() + data.remainingMs })
       setLoading(false)
     } catch (err) {
       if (sequence.current !== current) return
+      if (session && (!err.status || err.status >= 500) && Date.now() < session.expires) {
+        setOffline(true)
+        return
+      }
+      setOffline(false)
       setSession(null)
       setAvailable(err.status === 401)
       setLoading(false)
-      setError(err.status === 401 ? '' : err.status ? err.message : 'Cannot reach PawWatch. Reload to retry.')
+      setError(err.status === 401 ? (afterLogin === 'login' ? 'Session not saved. Allow cookies for this site.' : '') : err.status ? err.message : 'Cannot reach PawWatch. Reload to retry.')
     }
   }
 
   const expires = session?.expires
   useEffect(() => {
-    if (!expires) {
+    if (!expires) return
+    const timeout = setTimeout(() => {
+      ++sequence.current
+      setSession(null)
+      setFilter('')
+    }, Math.max(0, expires - Date.now()))
+    return () => clearTimeout(timeout)
+  }, [expires])
+  const signedIn = !!session
+  useEffect(() => {
+    if (!signedIn) {
       refresh()
       return () => { ++sequence.current }
     }
     const timer = setInterval(refresh, 5000)
-    window.addEventListener('pageshow', refresh)
+    const resume = () => refresh()
+    window.addEventListener('online', resume)
+    window.addEventListener('pageshow', resume)
     return () => {
       clearInterval(timer)
-      window.removeEventListener('pageshow', refresh)
+      window.removeEventListener('online', resume)
+      window.removeEventListener('pageshow', resume)
       ++sequence.current
     }
-  }, [expires])
+  }, [signedIn])
 
   async function submit(path, body) {
+    if (submitting.current) return
+    submitting.current = true
     setPending(true)
     setError('')
     ++sequence.current
@@ -71,18 +96,17 @@ export default function Master() {
       if (path === 'logout') {
         setSession(null)
         setFilter('')
-      } else await refresh()
+      } else await refresh(path)
     } catch (err) {
       if (err.status === 401) setSession(null)
       setError(err.status ? err.message : 'Request could not be confirmed. Check the connection and retry.')
-    } finally { setPending(false) }
+    } finally { submitting.current = false; setPending(false) }
   }
 
   function login(event) {
     event.preventDefault()
     const form = event.currentTarget
     const data = new FormData(form)
-    form.reset()
     submit('login', Object.fromEntries(data))
   }
 
@@ -105,14 +129,16 @@ export default function Master() {
         <div className="flex gap-2 items-center text-sm font-semibold text-teal-800">
           <ShieldCheck size={18}/> {t("Master admin")}
         </div>
+        {offline && <p role="status">{t("Sessions unavailable. Retrying…")}</p>}
         {error && <div className="my-3 text-red-800" role="alert">{t(error)}</div>}
         {loading ? <p>{t("Checking session…")}</p> : !available ?
           <button className="underline" onClick={()=>window.location.reload()}>{t("Check again")}</button> : !session ?
           <form className="space-y-4 mt-3" onSubmit={login}>
             <h1 className="text-2xl font-bold">{t("Manage rooms")}</h1>
-            <label className="block">{t("Username")}<input className="glass-input w-full mt-1" name="username" autoComplete="username" required/></label>
+            <p className="text-sm">{t("Use the separate room panel email and password.")}</p>
+            <label className="block">{t("Email")}<input className="glass-input w-full mt-1" type="email" name="email" autoComplete="email" required/></label>
             <div><label htmlFor="master-password" className="block mb-1">{t("Password")}</label><PasswordInput id="master-password" className="glass-input w-full" name="password" autoComplete="current-password" required/></div>
-            <button disabled={pending} className="btn-accent w-full">{t("Sign in")}</button>
+            <button type="submit" disabled={pending} className="btn-accent w-full">{t("Sign in")}</button>
           </form> : <>
           <h1 className="text-2xl font-bold mt-2">{t("Rooms ·")} {rooms.length}</h1>
           <p>{rooms.filter(r=>r.host).length} online · {viewerCount} {viewerCount === 1 ? t('viewer') : t('viewers')} {t("· Updates every 5 seconds")}</p>

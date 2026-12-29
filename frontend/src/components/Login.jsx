@@ -33,7 +33,7 @@ function Login() {
           <p className="text-slate-400 mt-2 mb-7 text-sm">{t("Sign in to watch or set up a camera.")}</p>
           <form onSubmit={handleSubmit} className="space-y-5">
             {error && (
-              <div className="flex items-center gap-2.5 p-3.5 rounded-xl bg-brand-danger/10 border border-brand-danger/20 text-brand-danger text-sm font-medium">
+              <div role="alert" className="flex items-center gap-2.5 p-3.5 rounded-xl bg-brand-danger/10 border border-brand-danger/20 text-brand-danger text-sm font-medium">
                 <AlertCircle className="w-4 h-4 shrink-0" />
                 <span>{t(error)}</span>
               </div>
@@ -50,7 +50,7 @@ function Login() {
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
                 className="w-full glass-input"
-                autoComplete="username"
+                autoComplete="email"
                 required
               />
             </div>

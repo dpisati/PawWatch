@@ -5,7 +5,7 @@ import { cpSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import { createRequire } from 'node:module'
 const { io } = createRequire(new URL('./frontend/package.json', import.meta.url))('socket.io-client')
@@ -14,8 +14,9 @@ test('master authentication, permissions and room lifecycle', { timeout:30000 },
   const dir = mkdtempSync(join(tmpdir(), 'pawwatch-master-'))
   cpSync('backend/lib', join(dir, 'lib'), { recursive:true })
   cpSync('backend/server.js', join(dir,'server.js'))
+  cpSync('backend/admin-account.js', join(dir,'admin-account.js'))
   const account = { email:'test@example.org', password:randomUUID() }
-  const credentials = { username:randomUUID(), password:randomUUID() }
+  const credentials = { email:'master@example.org', password:randomUUID() }
   const sockets = []
   let child, origin
   async function stop() {
@@ -33,7 +34,7 @@ test('master authentication, permissions and room lifecycle', { timeout:30000 },
     child = spawn(process.execPath, ['server.js'], { cwd:dir, stdio:['ignore','pipe','inherit'],
       env:{ NODE_PATH:resolve('backend/node_modules'), HOST:'127.0.0.1', PORT:'0',
         ADMIN_EMAIL:account.email, ADMIN_PASSWORD:account.password,
-        PAWWATCH_MASTER_USERNAME:credentials.username,
+        PAWWATCH_MASTER_EMAIL:' Master@Example.org ',
         PAWWATCH_MASTER_PASSWORD:configured ? credentials.password : '' } })
     for await (const chunk of child.stdout) {
       const match = chunk.toString().match(/listening on port (\d+)/)
@@ -67,12 +68,18 @@ test('master authentication, permissions and room lifecycle', { timeout:30000 },
   assert.equal((await api('master/rooms', undefined, { cookie })).status, 401)
   assert.equal((await api('master/login', credentials, {origin:'https://other.example'})).status, 403)
   assert.equal((await api('master/login', credentials, {'X-PawWatch':''})).status, 403)
-  const login = await api('master/login', credentials)
+  const login = await api('master/login', {...credentials,email:' MASTER@example.org '})
   assert.equal(login.status, 200)
   assert.match(login.headers.get('set-cookie'), /HttpOnly; SameSite=Strict/)
   const master = { cookie:getCookie(login), 'X-CSRF-Token':(await login.json()).csrf }
   assert.equal((await api('admin/sessions', undefined, master)).status, 401)
   await once(connect(master.cookie),'connect_error')
+  const second = getCookie(await api('auth/login', {...account,email:' TEST@example.org '}))
+  assert.notEqual(second, cookie)
+  assert.equal((await api('auth/logout', {}, {cookie:second})).status,200)
+  assert.equal((await api('auth/me', undefined, {cookie:second})).status,401)
+  await once(connect(second),'connect_error')
+  assert.equal((await api('auth/me', undefined, {cookie})).status,200)
   const host = connect(cookie), viewer = connect(cookie)
   const room = { roomId:'den', passcode:randomUUID(), hostSession:randomUUID() }
   const created = await send(host,'create-room',room,'room-created')
@@ -109,6 +116,7 @@ test('master authentication, permissions and room lifecycle', { timeout:30000 },
   assert.equal((await api('master/login',credentials)).status,429)
   await stop()
   await start(true)
+  assert.equal((await api('auth/me', undefined, {cookie:second})).status,401)
   const next = connect(cookie)
   for (const data of [{...room,hostSession:randomUUID()},{roomId:'den',hostSession:randomUUID(),ticket:created.ticket}]) {
     assert.match((await send(next,'create-room',data,'room-error')).message,/closed/)
@@ -143,5 +151,19 @@ test('master authentication, permissions and room lifecycle', { timeout:30000 },
     await start(true)
     assert.equal((await api('auth/login', account)).status, 401)
     assert.equal((await api('auth/login', { ...account, password:newPassword })).status, 200)
+  })
+
+  await t.test('local recovery verifies saved credentials and refuses unrelated addresses', async () => {
+    await stop()
+    function maintenance(mode, email) {
+      return spawnSync(process.execPath,['admin-account.js',mode],{ cwd:dir,
+        env:{NODE_PATH:resolve('backend/node_modules'),ADMIN_EMAIL:email,ADMIN_PASSWORD:account.password} })
+    }
+    assert.equal(maintenance('check',account.email).status,1)
+    assert.equal(maintenance('reset','missing@example.org').status,1)
+    assert.equal(maintenance('reset',account.email).status,0)
+    assert.equal(maintenance('check',account.email).status,0)
+    await start(true)
+    assert.equal((await api('auth/login',account)).status,200)
   })
 })
