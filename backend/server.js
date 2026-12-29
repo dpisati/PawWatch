@@ -498,7 +498,6 @@ io.on('connection', socket => {
     socket.data.joinedAt = Date.now()
     room.viewers.add(socket.id)
     socket.emit('room-joined', { roomId: name, ticket: data.ticket, streamerId: room.streamer, barkStats: stats(room, socket), permissions: socket.data.permissions })
-    if (can('night-vision')) socket.emit('night-vision-status', {success:true,on:!!room.night})
     if (can('music')) socket.emit('music-status', { success:true, on:!!room.music })
     if (room.settings && can('detection')) socket.emit('detection-settings', room.settings)
     announceViewer(room.streamer, socket.id)
@@ -590,16 +589,15 @@ io.on('connection', socket => {
       io.to(targetId).emit('ice-candidate', { senderId: socket.id, candidate })
     }
   })
-  for (const [control, status] of [['torch','torch'], ['night-vision','night-vision'], ['emergency-sound','emergency'], ['music','music']]) {
+  for (const [control, status] of [['torch','torch'], ['emergency-sound','emergency'], ['music','music']]) {
     socket.on('toggle-' + control, ({ on } = {}) => {
       if (viewer() && can(control) && room.streamer && typeof on === 'boolean') {
         io.to(room.streamer).emit('toggle-' + control, { viewerId: socket.id, on })
       }
     })
     socket.on(status + '-status', ({ viewerId, success, on, message } = {}) => {
-      if (camera() && (room.viewers.has(viewerId) || status === 'night-vision' || status === 'music' || status === 'emergency')) {
+      if (camera() && (room.viewers.has(viewerId) || status === 'music' || status === 'emergency')) {
         if (success) {
-          if (status === 'night-vision') room.night = !!on
           if (status === 'music') room.music = !!on
           for (const id of room.viewers) if (io.sockets.sockets.get(id)?.data.permissions[control]) io.to(id).emit(status + '-status', { success, on, message })
         }
@@ -614,7 +612,6 @@ io.on('connection', socket => {
     } else if (camera()) {
       if (room.closed) return
       room.streamer = null
-      room.night = false
       room.music = false
       room.settings = null
       room.moving = false

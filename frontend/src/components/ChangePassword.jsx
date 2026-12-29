@@ -1,3 +1,4 @@
+import PasswordInput from '../ui/PasswordInput'
 import { t } from '../i18n'
 import React, { useState } from 'react'
 import { KeyRound, AlertCircle, CheckCircle2, X } from 'lucide-react'
@@ -66,8 +67,7 @@ function ChangePassword({ onClose }) {
           <form onSubmit={handleSubmit} className="space-y-5">
             <div className="space-y-2">
               <label htmlFor="current" className="text-xs font-bold tracking-wider text-slate-400 uppercase">{t("Current Password")}</label>
-              <input
-                type="password" id="current"
+              <PasswordInput id="current"
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
                 className="w-full glass-input"
@@ -77,8 +77,7 @@ function ChangePassword({ onClose }) {
             </div>
             <div className="space-y-2">
               <label htmlFor="new" className="text-xs font-bold tracking-wider text-slate-400 uppercase">{t("New Password")}</label>
-              <input
-                type="password" id="new"
+              <PasswordInput id="new"
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 placeholder={t("Min. 8 characters")}

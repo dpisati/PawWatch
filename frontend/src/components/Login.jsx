@@ -1,3 +1,4 @@
+import PasswordInput from '../ui/PasswordInput'
 import { t } from '../i18n'
 import Settings from '../ui/Settings'
 import React, { useState } from 'react'
@@ -59,8 +60,8 @@ function Login() {
                 <Lock className="w-3.5 h-3.5 text-slate-500" />
                 {t("Password")}
               </label>
-              <input
-                id="password" type="password"
+              <PasswordInput
+                id="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder={t("Enter password")}

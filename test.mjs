@@ -53,18 +53,9 @@ test('listen and talk are independent and voice is opt-in', () => {
 
 test('permission updates accept only recognized boolean capabilities', () => {
   assert.ok(access.validPatch({ watch:true, talk:false, history:false }))
-  for (const patch of [[], { isAdmin:true }, { talk:'false' }, { watch:1 }]) {
+  for (const patch of [[], { isAdmin:true }, { talk:'false' }, { watch:1 }, { 'night-vision':true }]) {
     assert.equal(access.validPatch(patch), false)
   }
-})
-
-import { lowLightCurve } from './frontend/src/lowLight.js'
-test('low light increases shadow separation while preserving black and bright regions', () => {
-  const data = new Uint8ClampedArray([0,0,0,255,9,9,9,255,24,24,24,255,195,195,195,255])
-  lowLightCurve()(data)
-  assert.equal(data[0],0)
-  assert.ok(data[4]>9 && data[8]-data[4]>15 && data[12]<255)
-  assert.equal(data[15],255)
 })
 
 import { changedArea, motionDetector } from './frontend/src/motion.js'

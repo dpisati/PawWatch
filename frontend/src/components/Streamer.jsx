@@ -1,7 +1,6 @@
 import { t } from '../i18n'
 import Settings from '../ui/Settings'
 import ConfirmAction from '../ui/ConfirmAction'
-import { startLowLight } from '../lowLight'
 import React, { useEffect, useRef, useState } from 'react'
 import { io } from 'socket.io-client'
 import { Camera, CameraOff, Mic, MicOff, RefreshCw, XCircle, KeyRound, SlidersHorizontal, Scan, Users, Activity, BatteryCharging } from 'lucide-react'
@@ -80,8 +79,6 @@ function Streamer({ roomId, passcode, ticket, onExit }) {
 
   const socketRef = useRef(null)
   const localVideoRef = useRef(null)
-  const night = useRef(null)
-  const switchingNight = useRef(false)
   const sirenAudioRef = useRef(null)
   const musicRef = useRef(null)
   const lastSiren = useRef(0)
@@ -181,7 +178,6 @@ function Streamer({ roomId, passcode, ticket, onExit }) {
         })
         socket.on('room-created', data => {
           ready = true
-          socket.emit('night-vision-status', { success:true, on:!!night.current })
           socket.emit('detection-settings', { confidence: confidenceRef.current, barkThreshold: thresholdRef.current, motion: motionRef.current })
           remember(roomId, data.ticket)
           setCode(data.passcode)
@@ -261,21 +257,6 @@ function Streamer({ roomId, passcode, ticket, onExit }) {
           } catch (err) {
             if (socketRef.current) {
               socketRef.current.emit('torch-status', { viewerId, success: false, on, message: err.message })
-            }
-          }
-        })
-
-        // Night-vision toggle request from a viewer
-        socket.on('toggle-night-vision', async ({ viewerId, on }) => {
-          console.log(`Received night-vision toggle request from ${viewerId}: ${on}`)
-          try {
-            const success = await setNightVision(on)
-            if (active && socketRef.current === socket) {
-              socket.emit('night-vision-status', { viewerId, success, on, message: success ? 'OK' : 'Night vision not available' })
-            }
-          } catch (err) {
-            if (active && socketRef.current === socket) {
-              socket.emit('night-vision-status', { viewerId, success: false, on, message: err.message })
             }
           }
         })
@@ -432,8 +413,6 @@ function Streamer({ roomId, passcode, ticket, onExit }) {
   const cleanup = () => {
     stopAllStreams()
     
-    night.current?.close()
-    night.current = null
     if (audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
       audioCtxRef.current.close()
     }
@@ -473,7 +452,7 @@ function Streamer({ roomId, passcode, ticket, onExit }) {
     const stream = localStreamRef.current
     pc.monitoring = monitoring
     updateViewersStatus()
-    pc.addTrack(night.current?.track || stream.getVideoTracks()[0], stream)
+    pc.addTrack(stream.getVideoTracks()[0], stream)
     if (listen) {
       pc.addTransceiver(stream.getAudioTracks()[0], {
         direction: talk ? 'sendrecv' : 'sendonly', streams: [stream]
@@ -556,41 +535,6 @@ function Streamer({ roomId, passcode, ticket, onExit }) {
     } catch (err) {
       console.error('Failed to set torch state:', err)
       return false
-    }
-  }
-
-  async function setNightVision(on) {
-    const stream = localStreamRef.current
-    if (!stream || switchingNight.current) return false
-    const previous = night.current
-    if (!!previous === on) return true
-    switchingNight.current = true
-    let next
-    async function swap(track) {
-      const results = await Promise.allSettled([...peerConnections.current.values()].map(async pc => {
-        const sender = pc.getSenders().find(s => s.track?.kind === 'video')
-        if (sender && pc.connectionState !== 'closed') await sender.replaceTrack(track)
-      }))
-      return results.every(result => result.status === 'fulfilled')
-    }
-    try {
-      next = on ? await startLowLight(stream) : null
-      if (stream !== localStreamRef.current) { next?.close(); return false }
-      night.current = next
-      if (!await swap(next?.track || stream.getVideoTracks()[0])) throw Error('Could not switch video')
-      if (stream !== localStreamRef.current) { previous?.close(); return false }
-      localVideoRef.current.srcObject = next?.output || stream
-      previous?.close()
-      return true
-    } catch {
-      if (stream === localStreamRef.current) {
-        night.current = previous
-        await swap(previous?.track || stream.getVideoTracks()[0])
-      } else previous?.close()
-      next?.close()
-      return false
-    } finally {
-      switchingNight.current = false
     }
   }
 

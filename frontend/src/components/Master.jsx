@@ -1,3 +1,4 @@
+import PasswordInput from '../ui/PasswordInput'
 import { t, portuguese } from '../i18n'
 import Settings from '../ui/Settings'
 import ConfirmAction from '../ui/ConfirmAction'
@@ -110,7 +111,7 @@ export default function Master() {
           <form className="space-y-4 mt-3" onSubmit={login}>
             <h1 className="text-2xl font-bold">{t("Manage rooms")}</h1>
             <label className="block">{t("Username")}<input className="glass-input w-full mt-1" name="username" autoComplete="username" required/></label>
-            <label className="block">{t("Password")}<input className="glass-input w-full mt-1" name="password" type="password" autoComplete="current-password" required/></label>
+            <div><label htmlFor="master-password" className="block mb-1">{t("Password")}</label><PasswordInput id="master-password" className="glass-input w-full" name="password" autoComplete="current-password" required/></div>
             <button disabled={pending} className="btn-accent w-full">{t("Sign in")}</button>
           </form> : <>
           <h1 className="text-2xl font-bold mt-2">{t("Rooms ·")} {rooms.length}</h1>

@@ -8,7 +8,6 @@ const features = {
   away: 'Mark away periods',
   detection: 'Adjust bark and motion detection',
   torch: 'Flashlight',
-  'night-vision': 'Night vision',
   music: 'Play calm music',
   'emergency-sound': 'Play a siren',
   fullscreen: 'Full screen',

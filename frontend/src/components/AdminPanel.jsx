@@ -1,3 +1,4 @@
+import PasswordInput from '../ui/PasswordInput'
 import { t } from '../i18n'
 import React, { useEffect, useState } from 'react'
 import { Users, UserPlus, AlertCircle, X } from 'lucide-react'
@@ -136,8 +137,8 @@ function AdminPanel({ onClose, onWatch }) {
                 autoComplete="off"
                 required
               />
-              <input
-                type="password"
+              <PasswordInput
+                aria-label={t("New Password")}
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 placeholder={t("Min. 8 characters")}

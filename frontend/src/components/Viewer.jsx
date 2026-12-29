@@ -4,7 +4,7 @@ import ConfirmAction from '../ui/ConfirmAction'
 import { useAuth } from '../context/AuthContext'
 import React, { useEffect, useRef, useState } from 'react'
 import { io } from 'socket.io-client'
-import { Headphones, Music, Mic, MicOff, Volume2, VolumeX, Maximize, Minimize, X, RefreshCw, History, Flashlight, Moon, Siren, Scan, MoreHorizontal, SlidersHorizontal, AudioLines, PictureInPicture2 } from 'lucide-react'
+import { Headphones, Music, Mic, MicOff, Volume2, VolumeX, Maximize, Minimize, X, RefreshCw, History, Flashlight, Siren, Scan, MoreHorizontal, SlidersHorizontal, AudioLines, PictureInPicture2 } from 'lucide-react'
 import { clearViewer, applyRemote, receiveIce, rtcConfig, onResume, useLastRoom, useWakeLock } from '../monitor'
 import './viewer.css'
 
@@ -207,11 +207,10 @@ export default function Viewer({ roomId, passcode, ticket, adminSession, onExit 
       setDevices({})
       setStatus('Camera offline · Waiting for it to return…')
     })
-    for (const name of ['torch', 'night-vision', 'music', 'emergency']) {
+    for (const name of ['torch', 'music', 'emergency']) {
       socket.on(name + '-status', ({ success, on, message }) => {
         if (success) {
           setDevices(old => ({ ...old, [name]: on }))
-          if (name === 'night-vision' && on) setNotice('Low light enhanced · Some light is still needed.')
         }
         else setNotice(message || 'Unavailable on this camera.')
       })
@@ -375,7 +374,6 @@ export default function Viewer({ roomId, passcode, ticket, adminSession, onExit 
     <nav aria-label={t("Camera controls")}   className="glass">
       {access["listen"] && <Tool label={listening ? t('Mute') : t('Listen')} icon={listening ? Volume2 : VolumeX} disabled={!live} active={listening}
         onClick={() => { if (listening) setBackground(false); setListening(!listening) }}/>}
-      {access["night-vision"] && <Tool label={t("Night vision")} icon={Moon} disabled={!live} active={!!devices['night-vision']} onClick={() => control('night-vision')}/>}
       {access["torch"] && <Tool label={t("Flashlight")} icon={Flashlight} disabled={!live} active={!!devices.torch} onClick={() => control('torch')}/>}
       {access["fit"] && <Tool label={fill ? t('Fit video') : t('Fill screen')} icon={Scan} active={fill} onClick={() => setFill(!fill)}/>}
       {access["fullscreen"] && <Tool label={t("Full screen")} icon={full ? Minimize : Maximize} onClick={expand}/>}
