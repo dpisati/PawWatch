@@ -10,7 +10,7 @@ import Welcome from './components/Welcome'
 import AdminPanel from './components/AdminPanel'
 import ChangePassword from './components/ChangePassword'
 import { AuthProvider, useAuth } from './context/AuthContext'
-import { LogOut, Users, KeyRound, Loader2 } from 'lucide-react'
+import { LogOut, Users, Loader2 } from 'lucide-react'
 
 function App() {
   return (
@@ -77,7 +77,7 @@ function MainApp() {
             <img className="paw-symbol" src="/about/terrier-mark.svg" width="36" height="36" alt=""/> PawWatch
           </button>
           <div className="account-links">
-            <Settings/>
+            <Settings onPassword={() => setLobbyPanel('password')}/>
             {user.isAdmin && (
               <button
                 onClick={() => setLobbyPanel('admin')}
@@ -88,15 +88,8 @@ function MainApp() {
               </button>
             )}
             <button
-              onClick={() => setLobbyPanel('password')}
-              title={t("Change password")}
-              className="p-2 rounded-lg hover:bg-slate-800/60 text-slate-400 hover:text-white transition-colors"
-            >
-              <KeyRound size={18} /><span>{t("Change password")}</span>
-            </button>
-            <button
               onClick={logout}
-              aria-label={t("Log out")} title={`Log out (${user.email})`}
+              aria-label={t("Log out")} title={`${t("Log out")} (${user.email})`}
               className="p-2 rounded-lg hover:bg-slate-800/60 text-slate-400 hover:text-white transition-colors"
             >
               <LogOut size={18} /><span>{t("Log out")}</span>

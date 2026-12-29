@@ -24,8 +24,7 @@ export default function ConfirmAction({ children, title, message, action, icon: 
         onCancel={e => { e.preventDefault(); setOpen(false) }}
         onClick={e => { if (e.target === ref.current) setOpen(false) }}>
         <div>
-          <Icon size={26} aria-hidden />
-          <h2 id={id}>{title}</h2>
+          <h2 id={id}><Icon size={24} aria-hidden />{title}</h2>
           <p id={id+'-description'}>{message}</p>
           <div className="confirm-actions">
             <button type="button" onClick={() => setOpen(false)}>{t("Cancel")}</button>
