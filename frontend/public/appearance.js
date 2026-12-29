@@ -21,7 +21,7 @@
   }
   function load() {
     root.dataset.appearance = read('appearance', ['light','dark'], 'system')
-    root.lang = read('language', ['en','pt-BR'], navigator.language.startsWith('pt') ? 'pt-BR' : 'en')
+    root.lang = read('language', ['en','pt-BR'], 'en')
     apply()
   }
   window.setPawPreference = (key, value) => {
