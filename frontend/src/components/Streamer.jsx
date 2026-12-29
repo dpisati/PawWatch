@@ -1,9 +1,11 @@
+import CameraControls from './CameraControls'
+import { cameraOptions, adjust, videoProfile, limitEncoder } from '../camera'
 import { t } from '../i18n'
 import Settings from '../ui/Settings'
 import ConfirmAction from '../ui/ConfirmAction'
 import React, { useEffect, useRef, useState } from 'react'
 import { io } from 'socket.io-client'
-import { Camera, CameraOff, Mic, MicOff, RefreshCw, XCircle, KeyRound, SlidersHorizontal, Scan, Users, Activity, BatteryCharging } from 'lucide-react'
+import { Camera, CameraOff, Mic, MicOff, Aperture, XCircle, KeyRound, SlidersHorizontal, Scan, Users, Activity, BatteryCharging } from 'lucide-react'
 
 import Detection from './Detection'
 import { newest, timeline } from '../activity'
@@ -26,7 +28,67 @@ function Streamer({ roomId, passcode, ticket, onExit }) {
   const [isAudioMuted, setIsAudioMuted] = useState(false)
   const [isVideoMuted, setIsVideoMuted] = useState(false)
   const [facingMode, setFacingMode] = useState('environment') // 'user' | 'environment'
-  const [economyMode, setEconomyMode] = useState(false)
+  const [device, setDevice] = useState('')
+  const [ptz,setPtz] = useState(false)
+  const [options,setOptions] = useState({})
+  const [adjustment,setAdjustment] = useState('')
+  const [power,setPower] = useState('standard')
+  const powerRef = useRef('standard')
+  const blackout = useRef(null)
+  const darkRef = useRef(false)
+  const [busyPower,setBusyPower] = useState(false)
+  const track = localStream?.getVideoTracks()[0]
+
+  function report(video) {
+    if (!video || video !== localStreamRef.current?.getVideoTracks()[0]) return
+    const controls = cameraOptions(video)
+    if (controls.frameRate) {
+      controls.frameRate.max = Math.min(controls.frameRate.max,videoProfile(powerRef.current).frameRate.max)
+      if (controls.frameRate.min >= controls.frameRate.max) delete controls.frameRate
+    }
+    setOptions(controls)
+    if (socketRef.current?.connected) {
+      socketRef.current.emit('zoom-range',video.enabled && controls.zoom || {})
+      socketRef.current.emit('torch-status',{success:true,on:!!controls.torch?.value,available:!!controls.torch && video.enabled})
+    }
+  }
+
+  async function change(key,value) {
+    const video = localStreamRef.current?.getVideoTracks()[0]
+    const ok = await adjust(video,key,value)
+    if (video === localStreamRef.current?.getVideoTracks()[0]) {
+      setAdjustment(ok ? '' : 'Camera adjustment unavailable.')
+      report(video)
+    }
+    return ok
+  }
+
+  async function savePower(mode, dark = false) {
+    if (!track || busyPower) return
+    setBusyPower(true)
+    try {
+      const profile = videoProfile(mode)
+      if (options.torch?.value && mode === 'minimum') await change('torch',false)
+      try { await track.applyConstraints(profile) }
+      catch {
+        await track.applyConstraints({...profile,frameRate:{ideal:profile.frameRate.ideal}})
+      }
+      if (track.readyState !== 'live') return
+      const senders = [...peerConnections.current.values()].flatMap(pc=>pc.getSenders()).filter(sender=>sender.track===track)
+      await Promise.allSettled(senders.map(sender=>limitEncoder(sender,mode)))
+      powerRef.current = mode
+      setPower(mode)
+      report(track)
+      setWarning(old=>old==='Camera adjustment unavailable.' ? '' : old)
+    } catch { setWarning('Camera adjustment unavailable.'); return }
+    finally { setBusyPower(false) }
+    if (dark && track.readyState === 'live' && blackout.current && socketRef.current?.connected) {
+      panelRef.current?.close()
+      blackout.current.showModal()
+      darkRef.current = true
+    }
+  }
+
   const [status, setStatus] = useState('initializing') // 'initializing' | 'streaming' | 'error'
   const [errorMessage, setErrorMessage] = useState('')
   const [hostSession] = useState(() => crypto.randomUUID())
@@ -129,20 +191,35 @@ function Streamer({ roomId, passcode, ticket, onExit }) {
     const initialize = async () => {
       try {
         // 1. Get Camera Media stream
-        console.log(`Requesting camera. Facing mode: ${facingMode}, economyMode: ${economyMode}`)
         const constraints = {
           video: {
-            facingMode: facingMode,
-            width: { ideal: economyMode ? 640 : 1280 },
-            height: { ideal: economyMode ? 360 : 720 },
-            frameRate: { ideal: economyMode ? 15 : 30, max: economyMode ? 20 : 30 }
+            ...(device ? {deviceId:{exact:device}} : {facingMode}),
+            ...(ptz ? {pan:true,tilt:true,zoom:true} : {}),
+            ...videoProfile(powerRef.current)
           },
           audio: {
             echoCancellation: true,
             noiseSuppression: false, autoGainControl: false
           }
         }
-        const stream = await navigator.mediaDevices.getUserMedia(constraints)
+        let stream
+        try { stream = await navigator.mediaDevices.getUserMedia(constraints) }
+        catch (error) {
+          if (!active) return
+          if (ptz && ['NotAllowedError','OverconstrainedError'].includes(error.name)) {
+            setPtz(false)
+            setAdjustment('Camera adjustment unavailable.')
+            return
+          }
+          if (device && ['NotFoundError','OverconstrainedError'].includes(error.name)) {
+            setStatus('error')
+            setErrorMessage('Camera adjustment unavailable.')
+            return
+          }
+          if (error.name !== 'OverconstrainedError') throw error
+          delete constraints.video.frameRate.max
+          stream = await navigator.mediaDevices.getUserMedia(constraints)
+        }
         
         if (!active) {
           stream.getTracks().forEach(t => t.stop())
@@ -178,6 +255,7 @@ function Streamer({ roomId, passcode, ticket, onExit }) {
         })
         socket.on('room-created', data => {
           ready = true
+          report(stream.getVideoTracks()[0])
           socket.emit('detection-settings', { confidence: confidenceRef.current, barkThreshold: thresholdRef.current, motion: motionRef.current })
           remember(roomId, data.ticket)
           setCode(data.passcode)
@@ -245,11 +323,16 @@ function Streamer({ roomId, passcode, ticket, onExit }) {
           closePeerConnection(viewerId)
         })
 
+        socket.on('set-zoom', async ({value},reply) => {
+          const ok = await change('zoom',value)
+          if (typeof reply === 'function') reply(ok)
+        })
+
         // Torch toggle request from a viewer
         socket.on('toggle-torch', async ({ viewerId, on }) => {
           console.log(`Received torch toggle request from ${viewerId}: ${on}`)
           try {
-            const success = await setTorch(on)
+            const success = await change('torch',on)
             // Report back to requesting viewer via server
             if (socketRef.current) {
               socketRef.current.emit('torch-status', { viewerId, success, on, message: success ? 'OK' : 'Torch not available' })
@@ -353,7 +436,7 @@ function Streamer({ roomId, passcode, ticket, onExit }) {
             const muted = !track.enabled || track.muted || sirenAudioRef.current?.paused === false
             if (muted) skipUntil = Date.now() + 1000
             if (!data.samples) {
-              setVolume(muted ? 0 : data.level)
+              if (!darkRef.current) setVolume(muted ? 0 : data.level)
               peak = Math.max(peak, data.level)
               return
             }
@@ -407,7 +490,7 @@ function Streamer({ roomId, passcode, ticket, onExit }) {
       remove()
       cleanup()
     }
-  }, [facingMode, economyMode, restart])
+  }, [facingMode, device, ptz, restart])
 
   // Cleanup helper
   const cleanup = () => {
@@ -452,7 +535,8 @@ function Streamer({ roomId, passcode, ticket, onExit }) {
     const stream = localStreamRef.current
     pc.monitoring = monitoring
     updateViewersStatus()
-    pc.addTrack(stream.getVideoTracks()[0], stream)
+    const videoSender = pc.addTrack(stream.getVideoTracks()[0], stream)
+    if (powerRef.current !== 'standard') limitEncoder(videoSender,powerRef.current).catch(()=>{})
     if (listen) {
       pc.addTransceiver(stream.getAudioTracks()[0], {
         direction: talk ? 'sendrecv' : 'sendonly', streams: [stream]
@@ -514,28 +598,6 @@ function Streamer({ roomId, passcode, ticket, onExit }) {
       console.log(`Closed peer connection for: ${viewerId}`)
     }
     updateViewersStatus()
-  }
-
-  // Attempt to enable/disable the camera torch (flash) if supported by device
-  const setTorch = async (on) => {
-    const stream = localStreamRef.current
-    if (!stream) return false
-    const videoTrack = stream.getVideoTracks()[0]
-    if (!videoTrack) return false
-
-    try {
-      const capabilities = videoTrack.getCapabilities ? videoTrack.getCapabilities() : {}
-      if (!capabilities || !capabilities.torch) {
-        console.warn('Torch capability not available on this device/browser.')
-        return false
-      }
-
-      await videoTrack.applyConstraints({ advanced: [{ torch: !!on }] })
-      return true
-    } catch (err) {
-      console.error('Failed to set torch state:', err)
-      return false
-    }
   }
 
   function stopSounds() {
@@ -610,6 +672,7 @@ function Streamer({ roomId, passcode, ticket, onExit }) {
       if (videoTrack) {
         videoTrack.enabled = !videoTrack.enabled
         setIsVideoMuted(!videoTrack.enabled)
+        report(videoTrack)
       }
     }
   }
@@ -617,7 +680,8 @@ function Streamer({ roomId, passcode, ticket, onExit }) {
   const switchCamera = () => {
     // Stop tracks to properly swap camera hardware lock on mobile Safari
     stopAllStreams()
-    setFacingMode(prev => prev === 'user' ? 'environment' : 'user')
+    setDevice('')
+    setFacingMode(previous => previous === 'user' ? 'environment' : 'user')
     setStatus('initializing')
   }
 
@@ -625,12 +689,15 @@ function Streamer({ roomId, passcode, ticket, onExit }) {
     setPanel(name)
     panelRef.current.showModal()
   }
+  useEffect(()=>{
+    if (status !== 'streaming' || supervised || needsAudio) blackout.current?.close()
+  },[status,supervised,needsAudio])
   const live = status === 'streaming'
   const state = status === 'error' ? errorMessage : status === 'initializing' ? 'Starting camera…' : 'Reconnecting…'
   return <main className="watch host">
      {supervised && <strong role="status" className="admin-live">{t("Admin watching")}</strong>}
     <video onClick={() => peerConnections.current.forEach(pc => pc.speaker?.play().catch(() => {}))} ref={localVideoRef} playsInline autoPlay muted className={fill ? 'fill' : ''}
-      style={{ transform: facingMode === 'user' ? 'scaleX(-1)' : undefined }}/>
+      style={{ transform: (track?.getSettings()?.facingMode || facingMode) === 'user' ? 'scaleX(-1)' : undefined }}/>
     <header>
       <div className="room glass"><i className={live && !isVideoMuted ? 'online' : ''}/>{t("Camera host")}<strong>{roomId}</strong></div>
       <button className="glass activity" onClick={() => open('Room details')} aria-label={t("Room details")}>
@@ -660,8 +727,9 @@ function Streamer({ roomId, passcode, ticket, onExit }) {
     <nav className="glass" aria-label={t("Host controls")}>
       <Tool icon={isAudioMuted ? MicOff : Mic} label={isAudioMuted?t('Unmute microphone'):t('Mute microphone')} onClick={toggleAudio} active={isAudioMuted}/>
       <Tool icon={isVideoMuted ? CameraOff : Camera} label={isVideoMuted?t('Resume camera'):t('Pause camera')} onClick={toggleVideo} active={isVideoMuted}/>
-      <Tool icon={RefreshCw} label={t("Switch camera")} onClick={switchCamera}/>
-      <Tool icon={Scan} label={fill?t('Fit preview'):t('Fill preview')} onClick={() => setFill(!fill)}/>
+      <Tool icon={Aperture} label={t('Camera controls')} disabled={!live} onClick={()=>open('Camera controls')}/>
+      <Tool icon={BatteryCharging} label={t('Save battery and dim screen')} active={power==='minimum'}
+        disabled={!live || busyPower || supervised || needsAudio} onClick={()=>savePower('minimum',true)}/>
       <Tool icon={SlidersHorizontal} label={t("Detection settings")} onClick={() => open('Detection settings')}/>
       <Tool icon={KeyRound} label={t("Room and power")} onClick={() => open('Room details')}/>
     </nav>
@@ -669,6 +737,14 @@ function Streamer({ roomId, passcode, ticket, onExit }) {
       <div className="sheet-head"><h2 className="text-xl font-bold">{t(panel)}</h2>
           <Tool label={t("Close")} icon={XCircle} onClick={() => panelRef.current.close()}/></div>
       <section key={panel} className="sheet-body">
+        {panel === 'Camera controls' && <>
+          <CameraControls track={track} options={options} change={change} status={adjustment}
+            choose={id=>{if (id!==track?.getSettings().deviceId) {setDevice(id);setStatus('initializing')}}}
+            flip={switchCamera}
+            requestPTZ={!ptz && ['pan','tilt','zoom'].some(key=>!options[key] && navigator.mediaDevices?.getSupportedConstraints?.()[key]) ?
+              ()=>setPtz(true) : null}/>
+          <button onClick={()=>setFill(!fill)}><Scan size={18}/>{fill?t('Fit preview'):t('Fill preview')}</button>
+        </>}
         {panel === 'Camera activity' && <ActivityPanel logs={activityLogs} moving={moving} barking={isBarking} since={since}
           onMark={() => socketRef.current?.connected && socketRef.current.emit('mark-away')}/>}
         {panel === 'Detection settings' && <div className="settings">
@@ -678,11 +754,20 @@ function Streamer({ roomId, passcode, ticket, onExit }) {
         {panel === 'Room details' && <div className="settings">
           <Settings showLabel/>
           <p>{t("Room ·")} {roomId}</p><p>{t("Passcode ·")} {code}</p>
-          <p>{viewersCount} {t("connected ·")} {economyMode?t('Economy'):t('Standard')}</p>
-          <button onClick={()=>setEconomyMode(v=>!v)}><BatteryCharging size={18}/>{economyMode?t('Use standard video'):t('Use economy mode')}</button>
+          <p>{viewersCount} {t(viewersCount===1 ? 'viewer connected' : 'connected')}</p>
+          <fieldset><legend>{t('Video quality')}</legend>
+            <div className="camera-choices">{['standard','economy','minimum'].map((mode,i)=>
+              <button key={mode} disabled={!live || busyPower} aria-pressed={power===mode}
+                onClick={()=>savePower(mode)}>{t(['Standard','Economy','Minimum'][i])}</button>)}</div>
+          </fieldset>
+          <p>{t('Minimum targets 480 × 270 at 8 fps. Tap the battery to darken the screen. Tap anywhere to return.')}</p>
+          <p>{t('Lower device brightness for extra savings. Keep the phone unlocked.')}</p>
           <p>{t("Keep this device plugged in with PawWatch open. Locking it or switching apps may pause the camera.")}</p>
         </div>}
       </section>
+    </dialog>
+    <dialog className="blackout" ref={blackout} onClose={()=>{darkRef.current=false}} aria-label={t('Restore screen')}>
+      <button aria-label={t('Restore screen')} onClick={()=>blackout.current.close()}/>
     </dialog>
   </main>
 }

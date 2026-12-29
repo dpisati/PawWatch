@@ -524,11 +524,33 @@ io.on('connection', socket => {
     socket.data.joinedAt = Date.now()
     room.viewers.add(socket.id)
     socket.emit('room-joined', { roomId: name, ticket: data.ticket, streamerId: room.streamer, barkStats: stats(room, socket), permissions: socket.data.permissions })
+    if (can('torch') && room.torch) socket.emit('torch-status',room.torch)
+    if (can('zoom') && room.zoom) socket.emit('zoom-range',room.zoom)
     if (can('music')) socket.emit('music-status', { success:true, on:!!room.music })
     if (room.settings && can('detection')) socket.emit('detection-settings', room.settings)
     announceViewer(room.streamer, socket.id)
     return true
   }))
+
+  socket.on('zoom-range', data => {
+    if (!camera()) return
+    const {min,max,step,value} = data
+    room.zoom = [min,max,step,value].every(Number.isFinite) && min > 0 && max > min &&
+      step > 0 && value >= min && value <= max ? {min,max,step,value} : null
+    for (const id of room.viewers) {
+      if (io.sockets.sockets.get(id)?.data.permissions.zoom) io.to(id).emit('zoom-range',room.zoom)
+    }
+  })
+  socket.on('set-zoom', ({value} = {}, reply) => {
+    if (!viewer() || !can('zoom') || !room.streamer || !room.zoom || !Number.isFinite(value)
+        || value < room.zoom.min || value > room.zoom.max) {
+      if (typeof reply === 'function') reply(false)
+      return
+    }
+    io.to(room.streamer).timeout(4000).emit('set-zoom', {value}, (err,answers) => {
+      if (typeof reply === 'function') reply(!err && answers?.[0] === true)
+    })
+  })
 
   socket.on('refresh-feed', () => {
     if (viewer() && room.streamer) announceViewer(room.streamer, socket.id)
@@ -621,11 +643,12 @@ io.on('connection', socket => {
         io.to(room.streamer).emit('toggle-' + control, { viewerId: socket.id, on })
       }
     })
-    socket.on(status + '-status', ({ viewerId, success, on, message } = {}) => {
-      if (camera() && (room.viewers.has(viewerId) || status === 'music' || status === 'emergency')) {
+    socket.on(status + '-status', ({ viewerId, success, on, message, available } = {}) => {
+      if (camera() && (room.viewers.has(viewerId) || status === 'torch' || status === 'music' || status === 'emergency')) {
         if (success) {
+          if (status === 'torch') room.torch = {success:true, on:!!on, available:available ?? room.torch?.available ?? true}
           if (status === 'music') room.music = !!on
-          for (const id of room.viewers) if (io.sockets.sockets.get(id)?.data.permissions[control]) io.to(id).emit(status + '-status', { success, on, message })
+          for (const id of room.viewers) if (io.sockets.sockets.get(id)?.data.permissions[control]) io.to(id).emit(status + '-status', status === 'torch' && success ? room.torch : { success, on, message })
         }
         else if (room.viewers.has(viewerId)) io.to(viewerId).emit(status + '-status', { success, on, message })
       }
@@ -639,6 +662,8 @@ io.on('connection', socket => {
       if (room.closed) return
       room.streamer = null
       room.music = false
+      room.torch = null
+      room.zoom = null
       room.settings = null
       room.moving = false
       room.barkStartTime = null

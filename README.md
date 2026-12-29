@@ -52,6 +52,14 @@ Run `node --test test.mjs` from the repository root to check event grouping and 
 
 ---
 
+## Camera controls and battery
+
+Open **Camera controls** on the transmitting phone to select a camera or change supported settings. Only lenses exposed by the browser appear. Zoom buttons depend on the reported range and step. A zoom factor does not guarantee optical magnification. A permission prompt may appear for movement or zoom. Changing lenses briefly restarts capture.
+
+**Manage access → People & access → Camera controls** lets an administrator allow remote zoom for a viewer. This is off by default for regular accounts. Rejoin the room after a permission change. Authorized viewers can open **More controls** to adjust the shared zoom. Lens selection, focus, exposure, color and movement stay on the transmitting phone.
+
+Tap the **battery** on the camera phone to request 480 × 270 at 8 fps, cap the outgoing video bitrate and show a black screen. Tap anywhere to recover the controls. **Room and power** can restore standard video. Actual capture quality depends on the device. Lower screen brightness manually, especially on LCDs. Keep the phone unlocked and PawWatch in front. A browser cannot reliably turn off the display and keep capturing. The black screen clears if the connection drops or supervised viewing begins.
+
 ## 🔐 Accounts & Access
 
 ### First installation with Docker Compose

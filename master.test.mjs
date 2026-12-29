@@ -84,6 +84,12 @@ test('master authentication, permissions and room lifecycle', { timeout:30000 },
   const room = { roomId:'den', passcode:randomUUID(), hostSession:randomUUID() }
   const created = await send(host,'create-room',room,'room-created')
   const joined = await send(viewer,'join-room',room,'room-joined')
+  const range = once(viewer,'zoom-range')
+  host.emit('zoom-range',{min:1,max:3,step:0.1,value:1})
+  assert.equal((await range)[0].max,3)
+  host.once('set-zoom',({value},ack)=>ack(value === 2))
+  assert.equal(await viewer.timeout(5000).emitWithAck('set-zoom',{value:2}),true)
+  assert.equal(await viewer.timeout(5000).emitWithAck('set-zoom',{value:4}),false)
   const list = async () => (await (await api('master/rooms', undefined, master)).json()).rooms
   const [info] = await list()
   assert.equal(info.name,room.roomId)

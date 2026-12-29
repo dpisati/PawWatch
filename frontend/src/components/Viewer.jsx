@@ -1,3 +1,4 @@
+import { Zoom } from './CameraControls'
 import { t } from '../i18n'
 import Settings from '../ui/Settings'
 import ConfirmAction from '../ui/ConfirmAction'
@@ -71,6 +72,7 @@ export default function Viewer({ roomId, passcode, ticket, adminSession, onExit 
   const [full, setFull] = useState(false)
   const [meter, setMeter] = useState(null)
   const [panel, setPanel] = useState('')
+  const [zoom,setZoom] = useState(null)
   const [devices, setDevices] = useState({})
   const [notice, setNotice] = useState('')
   const { audio, listening, setListening, background, setBackground, mix, setMix, volume, adjust } = useListening(setNotice)
@@ -92,6 +94,7 @@ export default function Viewer({ roomId, passcode, ticket, adminSession, onExit 
   useEffect(() => {
     setMoving(false)
     setBarking(false)
+    setZoom(null)
     setDevices({})
     setSettings(null)
     const socket = io({ withCredentials: true, reconnectionDelayMax: 5000 })
@@ -182,6 +185,7 @@ export default function Viewer({ roomId, passcode, ticket, adminSession, onExit 
       setStatus(host ? 'Starting video…' : 'Waiting for the camera…')
       if (host) schedule()
     })
+    socket.on('zoom-range',setZoom)
     socket.on('detection-settings', setSettings)
     socket.on('detection-meter', setMeter)
     socket.on('away-since', setSince)
@@ -204,13 +208,14 @@ export default function Viewer({ roomId, passcode, ticket, adminSession, onExit 
       setMoving(false)
       setBarking(false)
       setSettings(null)
+      setZoom(null)
       setDevices({})
       setStatus('Camera offline · Waiting for it to return…')
     })
     for (const name of ['torch', 'music', 'emergency']) {
-      socket.on(name + '-status', ({ success, on, message }) => {
+      socket.on(name + '-status', ({ success, on, message, available }) => {
         if (success) {
-          setDevices(old => ({ ...old, [name]: on }))
+          setDevices(old => ({ ...old, [name]: on, ...(name==='torch' ? {hasTorch:available !== false} : {}) }))
         }
         else setNotice(message || 'Unavailable on this camera.')
       })
@@ -374,7 +379,7 @@ export default function Viewer({ roomId, passcode, ticket, adminSession, onExit 
     <nav aria-label={t("Camera controls")}   className="glass">
       {access["listen"] && <Tool label={listening ? t('Mute') : t('Listen')} icon={listening ? Volume2 : VolumeX} disabled={!live} active={listening}
         onClick={() => { if (listening) setBackground(false); setListening(!listening) }}/>}
-      {access["torch"] && <Tool label={t("Flashlight")} icon={Flashlight} disabled={!live} active={!!devices.torch} onClick={() => control('torch')}/>}
+      {access["torch"] && devices.hasTorch && <Tool label={t("Flashlight")} icon={Flashlight} disabled={!live} active={!!devices.torch} onClick={() => control('torch')}/>}
       {access["fit"] && <Tool label={fill ? t('Fit video') : t('Fill screen')} icon={Scan} active={fill} onClick={() => setFill(!fill)}/>}
       {access["fullscreen"] && <Tool label={t("Full screen")} icon={full ? Minimize : Maximize} onClick={expand}/>}
       <Tool label={t("More controls")} icon={MoreHorizontal} onClick={() => open('Camera controls')}/>
@@ -395,6 +400,12 @@ export default function Viewer({ roomId, passcode, ticket, adminSession, onExit 
           setSettings(values)
           if (socketRef.current.connected) socketRef.current.emit('detection-settings', values)
         }}/></> : <>
+          {access.zoom && live && zoom && <Zoom option={zoom} change={(_,value)=>{
+            const socket = socketRef.current
+            if (socket?.connected) socket.timeout(5500).emit('set-zoom',{value},(err,ok)=>{
+              if (err || !ok) setNotice('Camera adjustment unavailable.')
+            })
+          }}/>}
           <Settings showLabel/>
           {access.detection && <button disabled={!settings} onClick={()=>setPanel('Detection settings')}><SlidersHorizontal size={17}/> {t("Detection settings")}</button>}
           {access.listen && <div className="settings mb-4">

@@ -7,6 +7,7 @@ const features = {
   history: 'Read bark and motion history',
   away: 'Mark away periods',
   detection: 'Adjust bark and motion detection',
+  zoom: 'Control camera zoom',
   torch: 'Flashlight',
   music: 'Play calm music',
   'emergency-sound': 'Play a siren',
@@ -18,7 +19,7 @@ const features = {
 
 function permissions(user) {
   return Object.fromEntries(Object.keys(features).map(key => [
-    key, user.isAdmin || (user.permissions?.[key] ?? key !== 'talk')
+    key, user.isAdmin || (user.permissions?.[key] ?? !['talk','zoom'].includes(key))
   ]))
 }
 

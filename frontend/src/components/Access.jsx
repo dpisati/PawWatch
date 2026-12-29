@@ -59,7 +59,7 @@ const groups = [
   ['Room access', ['host','watch']],
   ['Audio', ['listen','talk','background']],
   ['Camera activity', ['history','away','detection']],
-  ['Camera controls', ['torch','music','emergency-sound']],
+  ['Camera controls', ['torch','zoom','music','emergency-sound']],
   ['Player controls', ['fullscreen','fit','pip','reconnect']]
 ]
 export function Person({ person, features, toggleActive, removeUser, saved, self }) {

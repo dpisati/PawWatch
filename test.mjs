@@ -107,3 +107,44 @@ test('alert cooldown is independent for each event type', () => {
   send('motion',60000)
   assert.deepEqual(received,['Motion detected','Possible bark detected','Motion detected'])
 })
+
+import { cameraOptions, presets, adjust, videoProfile, limitEncoder } from './frontend/src/camera.js'
+
+test('only advertise reported camera ranges and grant remote zoom explicitly', () => {
+  assert.deepEqual(cameraOptions({}), {})
+  assert.equal(access.permissions({}).zoom,false)
+  assert.equal(access.permissions({permissions:{zoom:true}}).zoom,true)
+  assert.equal(access.permissions({isAdmin:true}).zoom,true)
+  assert.deepEqual(presets({min:.5,max:2,step:.1}),[.5,1,2])
+  assert.deepEqual(presets({min:1,max:2,step:.3}),[1])
+})
+
+test('camera checks applied zoom, leaves unsupported controls out and unlocks focus distance in manual mode', async () => {
+  const values = {zoom:1,focusMode:'continuous',focusDistance:1}
+  const track = {
+    enabled:true, getSettings:()=>values, getConstraints:()=>({}),
+    getCapabilities:()=>({zoom:{min:1,max:3,step:.1},focusMode:['continuous','manual'],focusDistance:{min:0,max:5,step:.1}}),
+    applyConstraints:async ({advanced})=>Object.assign(values,advanced[0])
+  }
+  assert.equal(cameraOptions(track).focusDistance,undefined)
+  assert.equal(await adjust(track,'zoom',.5),false)
+  assert.equal(await adjust(track,'zoom',2),true)
+  assert.equal(await adjust(track,'focusMode','manual'),true)
+  assert.equal(cameraOptions(track).focusDistance.value,1)
+  track.applyConstraints=async()=>{}
+  assert.equal(await adjust(track,'zoom',3),false)
+  assert.equal(await adjust(track,'torch',true),false)
+  assert.equal(values.zoom,2)
+})
+
+test('minimum power caps outgoing video and standard restores the encoder', async () => {
+  const encoding = {}
+  const sender = {track:{getSettings:()=>({width:1280,height:720})},
+    getParameters:()=>({encodings:[encoding]}),setParameters:async()=>{}}
+  await limitEncoder(sender,'minimum')
+  assert.equal(encoding.maxFramerate,videoProfile('minimum').frameRate.max)
+  assert.equal(encoding.scaleResolutionDownBy,1280/480)
+  await limitEncoder(sender,'standard')
+  assert.equal(encoding.scaleResolutionDownBy,1)
+  assert.equal(encoding.maxBitrate,undefined)
+})
