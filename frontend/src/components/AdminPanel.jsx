@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import React, { useEffect, useState } from 'react'
 import { Users, UserPlus, AlertCircle, X } from 'lucide-react'
 import { Person, Sessions } from './Access'
@@ -77,7 +78,6 @@ function AdminPanel({ onClose, onWatch }) {
   }
 
   const removeUser = async (user) => {
-    if (!window.confirm(`Delete account ${user.email}? This cannot be undone.`)) return
     setError('')
     try {
       const res = await fetch(`/api/admin/users/${user.id}`, {
@@ -99,10 +99,10 @@ function AdminPanel({ onClose, onWatch }) {
           <div className="flex items-center justify-between mb-6">
             <div className="flex items-center gap-2.5">
               <Users className="w-5 h-5 text-brand-primary" />
-              <h2 className="text-xl font-extrabold tracking-tight text-inherit">Admin panel</h2>
+              <h2 className="text-xl font-extrabold tracking-tight text-inherit">{t("Admin panel")}</h2>
             </div>
             <button
-              aria-label="Back to rooms" onClick={onClose}
+              aria-label={t("Back to rooms")} onClick={onClose}
               className="p-2 rounded-lg hover:bg-slate-800/60 text-slate-400 hover:text-white transition-colors"
             >
               <X className="w-5 h-5" />
@@ -110,21 +110,21 @@ function AdminPanel({ onClose, onWatch }) {
           </div>
 
           <div className="actions tabs">
-            <button aria-pressed={!people} onClick={()=>setPeople(false)}>Live sessions</button>
-            <button aria-pressed={people} onClick={()=>setPeople(true)}>People &amp; access</button>
+            <button aria-pressed={!people} onClick={()=>setPeople(false)}>{t("Live sessions")}</button>
+            <button aria-pressed={people} onClick={()=>setPeople(true)}>{t("People & access")}</button>
           </div>
           {!people ? <Sessions onWatch={onWatch}/> : <>
           {error && (
             <div className="flex items-center gap-2.5 p-3.5 mb-5 rounded-xl bg-brand-danger/10 border border-brand-danger/20 text-brand-danger text-sm font-medium">
               <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{error}</span>
+              <span>{t(error)}</span>
             </div>
           )}
 
           <form onSubmit={handleCreate} className="p-5 rounded-xl bg-dark-950/60 border border-slate-800/40 mb-6 space-y-4">
             <h3 className="text-xs font-bold tracking-wider text-slate-400 uppercase flex items-center gap-1.5">
               <UserPlus className="w-3.5 h-3.5" />
-              Add New User
+              {t("Add New User")}
             </h3>
             <div className="grid sm:grid-cols-2 gap-3">
               <input
@@ -140,7 +140,7 @@ function AdminPanel({ onClose, onWatch }) {
                 type="password"
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="Min. 8 characters"
+                placeholder={t("Min. 8 characters")}
                 className="w-full glass-input"
                 autoComplete="new-password"
                 minLength={8}
@@ -155,19 +155,19 @@ function AdminPanel({ onClose, onWatch }) {
                   onChange={(e) => setNewIsAdmin(e.target.checked)}
                   className="rounded"
                 />
-                Grant admin access
+                {t("Grant admin access")}
               </label>}
               <button type="submit" disabled={creating} className="btn-primary px-5 py-2.5 text-sm">
-                {creating ? 'Adding...' : 'Add User'}
+                {creating ? t('Adding...') : t('Add User')}
               </button>
             </div>
           </form>
 
           <div className="space-y-2">
             {loading ? (
-              <p className="text-sm text-slate-500 text-center py-6">Loading users...</p>
+              <p className="text-sm text-slate-500 text-center py-6">{t("Loading users...")}</p>
             ) : users.length === 0 ? (
-              <p className="text-sm text-slate-500 text-center py-6">No users yet.</p>
+              <p className="text-sm text-slate-500 text-center py-6">{t("No users yet.")}</p>
             ) : (
               users.map(u => <Person key={u.id} person={u} features={config.features} self={u.id===user.id}
                 toggleActive={toggleActive} removeUser={removeUser}

@@ -9,12 +9,13 @@
     <link rel="icon" href="/scottie-192.png"/>
     <link rel="apple-touch-icon" href="/scottie-192.png"/>
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f3ec" />
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#102521" />
+    <meta name="theme-color" data-mode="light" media="(prefers-color-scheme: light)" content="#f6f3ec" />
+    <meta name="theme-color" data-mode="dark" media="(prefers-color-scheme: dark)" content="#102521" />
     <style>
       html { color-scheme: light dark; background: #f6f3ec; }
-      @media (prefers-color-scheme: dark) { html { background: #102521; } }
+      html[data-theme="dark"] { background: #102521; }
     </style>
+    <script src="/appearance.js"></script>
     <title>PawWatch · Pet monitor</title>
     
   </head>

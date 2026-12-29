@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import React, { useEffect, useRef, useState } from 'react'
 import { Download, X } from 'lucide-react'
 
@@ -23,13 +24,13 @@ export default function Install() {
     window.pawInstall = null
   }
   return <>
-    <button className="inline-flex items-center gap-2 underline" onClick={install}><Download size={16}/>Install PawWatch</button>
+    <button className="inline-flex items-center gap-2 underline" onClick={install}><Download size={16}/>{t("Install PawWatch")}</button>
     <dialog className="install" ref={dialog}>
-      <button aria-label="Close" onClick={()=>dialog.current.close()}><X size={18}/></button>
-      <h2 className="text-lg font-bold">Install PawWatch</h2>
-      <p>On iPhone or iPad, open this page in Safari, tap Share and choose Add to Home Screen.</p>
-      <p>On Android or desktop, open your browser menu and choose Install app or Add to Home Screen.</p>
-      <p>You’ll still need a connection for live video. Keep the camera device awake.</p>
+      <button aria-label={t("Close")} onClick={()=>dialog.current.close()}><X size={18}/></button>
+      <h2 className="text-lg font-bold">{t("Install PawWatch")}</h2>
+      <p>{t("On iPhone or iPad, open this page in Safari, tap Share and choose Add to Home Screen.")}</p>
+      <p>{t("On Android or desktop, open your browser menu and choose Install app or Add to Home Screen.")}</p>
+      <p>{t("You’ll still need a connection for live video. Keep the camera device awake.")}</p>
     </dialog>
   </>
 }

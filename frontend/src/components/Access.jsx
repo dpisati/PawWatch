@@ -1,3 +1,5 @@
+import { t, portuguese } from '../i18n'
+import ConfirmAction from '../ui/ConfirmAction'
 import React, { useState, useEffect, useRef } from 'react'
 import { Eye, Radio, Square, ChevronDown } from 'lucide-react'
 
@@ -22,8 +24,6 @@ export function Sessions({ onWatch }) {
     return () => clearInterval(timer)
   }, [])
   async function end(room, viewer) {
-    if (!confirm(viewer ? 'Disconnect ' + viewer.email + ' from ' + room.name + '?' :
-      'Stop ' + room.name + ' for everyone? The host will need to start it again.')) return
     try {
       const res = await fetch('/api/admin/sessions/' + room.id + (viewer ? '?viewer=' + encodeURIComponent(viewer.id) : ''), {method:'DELETE'})
       if (!res.ok) throw Error()
@@ -31,21 +31,25 @@ export function Sessions({ onWatch }) {
     } catch { setError('Could not confirm the session ended. Check the list again.') }
   }
   return <section className="sessions">
-    <p>Opening a camera shows an admin badge on the host device. This list updates every four seconds.</p>
-    {error && <p role="alert">{error}</p>}
-    {!rooms && !error && <p>Checking live rooms…</p>}
-    {rooms?.length === 0 && <p>No open rooms right now.</p>}
+    <p>{t("Opening a camera shows an admin badge on the host device. This list updates every four seconds.")}</p>
+    {error && <p role="alert">{t(error)}</p>}
+    {!rooms && !error && <p>{t("Checking live rooms…")}</p>}
+    {rooms?.length === 0 && <p>{t("No open rooms right now.")}</p>}
     {rooms?.map(room => <article key={room.id}>
       <h3><Radio size={18}/>{room.name}</h3>
-      <p>{room.host ? room.host.email + ' · Live since ' + new Date(room.host.joinedAt).toLocaleTimeString() : 'Waiting for host to reconnect'}</p>
+      <p>{room.host ? room.host.email + t(' · Live since ') + new Date(room.host.joinedAt).toLocaleTimeString(document.documentElement.lang) : t('Waiting for host to reconnect')}</p>
       <div className="actions">
-        <button disabled={!room.host} onClick={() => onWatch({roomId:room.name, adminSession:room.id})}><Eye size={16}/>Open camera</button>
-        <button className="danger" onClick={()=>end(room)}><Square size={14}/>Stop session</button>
+        <button disabled={!room.host} onClick={() => onWatch({roomId:room.name, adminSession:room.id})}><Eye size={16}/>{t("Open camera")}</button>
+        <ConfirmAction title={t("Stop session for everyone?")} action={t("Stop session")} message={portuguese() ? `Todos serão desconectados de “${room.name}”. O anfitrião terá que iniciar a câmera novamente.` : `Everyone will be disconnected from “${room.name}”. The host will need to start it again.`}>
+          <button className="danger" onClick={()=>end(room)}><Square size={14}/>{t("Stop session")}</button>
+        </ConfirmAction>
       </div>
-      <small>Viewers · {room.viewers.length}</small>
+      <small>{t("Viewers ·")} {room.viewers.length}</small>
       {room.viewers.map(v => <div className="participant" key={v.id}>
-        <span>{v.email}{v.monitoring && ' · Admin'}<br/><small>Joined {new Date(v.joinedAt).toLocaleTimeString()}</small></span>
-        <button className="danger" onClick={()=>end(room,v)}>Disconnect</button>
+        <span>{v.email}{v.monitoring && t(' · Admin')}<br/><small>{t("Joined")} {new Date(v.joinedAt).toLocaleTimeString(document.documentElement.lang)}</small></span>
+        <ConfirmAction title={t("Disconnect viewer?")} action={t("Disconnect")} message={portuguese() ? `Desconectar ${v.email} de “${room.name}”?` : `Disconnect ${v.email} from “${room.name}”?`}>
+          <button className="danger" onClick={()=>end(room,v)}>{t("Disconnect")}</button>
+        </ConfirmAction>
       </div>)}
     </article>)}
   </section>
@@ -74,17 +78,19 @@ export function Person({ person, features, toggleActive, removeUser, saved, self
     } catch { setStatus('Could not save. Try again.') }
   }
   return <details className="person">
-    <summary><span>{person.email}<small>{person.isAdmin ? 'Administrator' : (person.active ? 'Active' : 'Disabled') + ' · ' + Object.values(person.permissions).filter(Boolean).length + ' of ' + Object.keys(features).length + ' tools enabled'}</small></span><ChevronDown size={18}/></summary>
+    <summary><span>{person.email}<small>{person.isAdmin ? t('Administrator') : (person.active ? t('Active') : t('Disabled')) + ' · ' + Object.values(person.permissions).filter(Boolean).length + t(' of ') + Object.keys(features).length + t(' tools enabled')}</small></span><ChevronDown size={18}/></summary>
     {!person.isAdmin && <>
-      <p>Changes disconnect viewers so the new settings apply when they rejoin. Removing hosting stops their camera. Background listening needs audio and away periods need history.</p>
-      {groups.map(([name, keys]) => <fieldset key={name}><legend>{name}</legend>
+      <p>{t("Changes disconnect viewers so the new settings apply when they rejoin. Removing hosting stops their camera. Background listening needs audio and away periods need history.")}</p>
+      {groups.map(([name, keys]) => <fieldset key={name}><legend>{t(name)}</legend>
         {keys.map(k => <label key={k}><input type="checkbox" checked={draft[k]} disabled={status==='Saving…'}
-          onChange={e=>{edit({...draft,[k]:e.target.checked});setStatus('')}}/>{features[k]}</label>)}
+          onChange={e=>{edit({...draft,[k]:e.target.checked});setStatus('')}}/>{t(features[k])}</label>)}
       </fieldset>)}
-      <div className="actions"><button disabled={!dirty || status==='Saving…'} onClick={save}>Save access</button><span role="status">{status}</span></div>
+      <div className="actions"><button disabled={!dirty || status==='Saving…'} onClick={save}>{t("Save access")}</button><span role="status">{t(status)}</span></div>
     </>}
-    {person.isAdmin && <p>Administrators have full access.</p>}
-    {!self && <div className="actions"><button onClick={()=>toggleActive(person)}>{person.active?'Disable account':'Enable account'}</button>
-      <button className="danger" onClick={()=>removeUser(person)}>Delete account</button></div>}
+    {person.isAdmin && <p>{t("Administrators have full access.")}</p>}
+    {!self && <div className="actions"><button onClick={()=>toggleActive(person)}>{person.active?t('Disable account'):t('Enable account')}</button>
+      <ConfirmAction title={t("Delete account?")} action={t("Delete account")} message={portuguese() ? `A conta de ${person.email} será excluída permanentemente. Essa ação não pode ser desfeita.` : `This will permanently delete the account for ${person.email}. You cannot undo this.`}>
+        <button className="danger" onClick={()=>removeUser(person)}>{t("Delete account")}</button>
+      </ConfirmAction></div>}
   </details>
 }

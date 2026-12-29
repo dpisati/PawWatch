@@ -9,9 +9,19 @@ window.addEventListener('beforeinstallprompt', event => {
   window.pawInstall = event
 })
 
+function Screen() {
+  React.useSyncExternalStore(subscribe, () => document.documentElement.lang + document.documentElement.dataset.appearance)
+  return window.location.pathname.replace(/\/$/, "") === "/master" ? <Master /> : <App />
+}
+
+function subscribe(refresh) {
+  window.addEventListener('paw-preferences', refresh)
+  return () => window.removeEventListener('paw-preferences', refresh)
+}
+
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    {window.location.pathname.replace(/\/$/, "") === "/master" ? <Master /> : <App />}
+    <Screen/>
   </React.StrictMode>,
 )
 

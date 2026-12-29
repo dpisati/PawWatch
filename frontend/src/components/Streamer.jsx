@@ -1,3 +1,6 @@
+import { t } from '../i18n'
+import Settings from '../ui/Settings'
+import ConfirmAction from '../ui/ConfirmAction'
 import { startLowLight } from '../lowLight'
 import React, { useEffect, useRef, useState } from 'react'
 import { io } from 'socket.io-client'
@@ -107,7 +110,13 @@ function Streamer({ roomId, passcode, ticket, onExit }) {
     setIsBarking(false)
     const restartTracks = () => {
       if (active && !document.hidden && !recover) {
-        recover = setTimeout(() => { if (active) setRestart(n => n + 1) }, 1500)
+        recover = setTimeout(() => {
+          recover = null
+          // Give the OS time to unmute a suspended track before reopening it.
+          if (!active || document.hidden) return
+          const tracks = localStreamRef.current?.getTracks() || []
+          if (tracks.some(t => t.readyState === 'ended' || (t.enabled && t.muted))) setRestart(n => n + 1)
+        }, 1500)
       }
     }
     const resume = () => {
@@ -675,57 +684,59 @@ function Streamer({ roomId, passcode, ticket, onExit }) {
   const live = status === 'streaming'
   const state = status === 'error' ? errorMessage : status === 'initializing' ? 'Starting camera…' : 'Reconnecting…'
   return <main className="watch host">
-     {supervised && <strong role="status" className="admin-live">Admin watching</strong>}
+     {supervised && <strong role="status" className="admin-live">{t("Admin watching")}</strong>}
     <video onClick={() => peerConnections.current.forEach(pc => pc.speaker?.play().catch(() => {}))} ref={localVideoRef} playsInline autoPlay muted className={fill ? 'fill' : ''}
       style={{ transform: facingMode === 'user' ? 'scaleX(-1)' : undefined }}/>
     <header>
-      <div className="room glass"><i className={live && !isVideoMuted ? 'online' : ''}/>Camera host<strong>{roomId}</strong></div>
-      <button className="glass activity" onClick={() => open('Room details')} aria-label="Room details">
+      <div className="room glass"><i className={live && !isVideoMuted ? 'online' : ''}/>{t("Camera host")}<strong>{roomId}</strong></div>
+      <button className="glass activity" onClick={() => open('Room details')} aria-label={t("Room details")}>
         <Users size={17}/>{viewersCount}
       </button>
-      <Tool label="Stop camera" icon={XCircle} onClick={() => {
-        if (!live || window.confirm('Stop the camera for everyone in this room?')) onExit()
-      }}/>
+      <ConfirmAction bypass={!live} title={t("Stop the camera?")} action={t("Stop camera")}
+        message={t("Everyone in this room will lose the live feed until you start the camera again.")}>
+        <Tool label={t("Stop camera")} icon={XCircle} onClick={onExit}/>
+      </ConfirmAction>
     </header>
     {(!live || isVideoMuted) && <div className="watch-state" role="status">
-      {live ? 'Camera paused' : state}
-      {status === 'error' && <button onClick={onExit}>Return to setup</button>}
+      {live ? t('Camera paused') : t(state)}
+      {status === 'error' && <button onClick={onExit}>{t("Return to setup")}</button>}
     </div>}
-    {musicOn && <button className="glass music-stop" onClick={()=>playSound('music', {on:false})}>Stop calm music</button>}
+    {musicOn && <button className="glass music-stop" onClick={()=>playSound('music', {on:false})}>{t("Stop calm music")}</button>}
     <div className="host-badges">
       <button className={'glass activity ' + (isBarking || moving ? 'detected' : '')} onClick={() => open('Camera activity')}>
-        <Activity size={18}/> {isBarking ? 'Possible bark' : moving ? 'Motion now' : 'Camera activity'} · {activityLogs.length}
+        <Activity size={18}/> {isBarking ? t('Possible bark') : moving ? t('Motion now') : t('Camera activity')} · {activityLogs.length}
       </button>
       <button className="glass activity" onClick={() => open('Detection settings')}>
         <span className="bar"><i style={{width:volume+'%'}}/></span>
-        {isAudioMuted || needsAudio ? 'Paused' : model}
+        {isAudioMuted || needsAudio ? t('Paused') : t(model)}
       </button>
     </div>
-    {needsAudio && <button className="toast glass" onClick={() => audioCtxRef.current?.resume()}>Resume bark detection</button>}
-    {warning && <p className="toast glass" role="alert">{warning}</p>}
-    <nav className="glass" aria-label="Host controls">
-      <Tool icon={isAudioMuted ? MicOff : Mic} label={isAudioMuted?'Unmute microphone':'Mute microphone'} onClick={toggleAudio} active={isAudioMuted}/>
-      <Tool icon={isVideoMuted ? CameraOff : Camera} label={isVideoMuted?'Resume camera':'Pause camera'} onClick={toggleVideo} active={isVideoMuted}/>
-      <Tool icon={RefreshCw} label="Switch camera" onClick={switchCamera}/>
-      <Tool icon={Scan} label={fill?'Fit preview':'Fill preview'} onClick={() => setFill(!fill)}/>
-      <Tool icon={SlidersHorizontal} label="Detection settings" onClick={() => open('Detection settings')}/>
-      <Tool icon={KeyRound} label="Room and power" onClick={() => open('Room details')}/>
+    {needsAudio && <button className="toast glass" onClick={() => audioCtxRef.current?.resume()}>{t("Resume bark detection")}</button>}
+    {warning && <p className="toast glass" role="alert">{t(warning)}</p>}
+    <nav className="glass" aria-label={t("Host controls")}>
+      <Tool icon={isAudioMuted ? MicOff : Mic} label={isAudioMuted?t('Unmute microphone'):t('Mute microphone')} onClick={toggleAudio} active={isAudioMuted}/>
+      <Tool icon={isVideoMuted ? CameraOff : Camera} label={isVideoMuted?t('Resume camera'):t('Pause camera')} onClick={toggleVideo} active={isVideoMuted}/>
+      <Tool icon={RefreshCw} label={t("Switch camera")} onClick={switchCamera}/>
+      <Tool icon={Scan} label={fill?t('Fit preview'):t('Fill preview')} onClick={() => setFill(!fill)}/>
+      <Tool icon={SlidersHorizontal} label={t("Detection settings")} onClick={() => open('Detection settings')}/>
+      <Tool icon={KeyRound} label={t("Room and power")} onClick={() => open('Room details')}/>
     </nav>
-    <dialog ref={panelRef} aria-label={panel} onClick={e => { if (e.target === panelRef.current) panelRef.current.close() }}>
-      <div className="sheet-head"><h2 className="text-xl font-bold">{panel}</h2>
-          <Tool label="Close" icon={XCircle} onClick={() => panelRef.current.close()}/></div>
+    <dialog ref={panelRef} aria-label={t(panel)} onClick={e => { if (e.target === panelRef.current) panelRef.current.close() }}>
+      <div className="sheet-head"><h2 className="text-xl font-bold">{t(panel)}</h2>
+          <Tool label={t("Close")} icon={XCircle} onClick={() => panelRef.current.close()}/></div>
       <section key={panel} className="sheet-body">
         {panel === 'Camera activity' && <ActivityPanel logs={activityLogs} moving={moving} barking={isBarking} since={since}
           onMark={() => socketRef.current?.connected && socketRef.current.emit('mark-away')}/>}
         {panel === 'Detection settings' && <div className="settings">
           <Detection values={{confidence,barkThreshold,motion}} change={changeSettings} volume={volume} score={score}/>
-          {model==='Unavailable' && <button onClick={()=>setRestart(n=>n+1)}>Retry monitoring</button>}
+          {model==='Unavailable' && <button onClick={()=>setRestart(n=>n+1)}>{t("Retry monitoring")}</button>}
         </div>}
         {panel === 'Room details' && <div className="settings">
-          <p>Room · {roomId}</p><p>Passcode · {code}</p>
-          <p>{viewersCount} connected · {economyMode?'Economy':'Standard'} video</p>
-          <button onClick={()=>setEconomyMode(v=>!v)}><BatteryCharging size={18}/>{economyMode?'Use standard video':'Use economy mode'}</button>
-          <p>Keep this device plugged in with PawWatch open. Locking it or switching apps may pause the camera.</p>
+          <Settings showLabel/>
+          <p>{t("Room ·")} {roomId}</p><p>{t("Passcode ·")} {code}</p>
+          <p>{viewersCount} {t("connected ·")} {economyMode?t('Economy'):t('Standard')}</p>
+          <button onClick={()=>setEconomyMode(v=>!v)}><BatteryCharging size={18}/>{economyMode?t('Use standard video'):t('Use economy mode')}</button>
+          <p>{t("Keep this device plugged in with PawWatch open. Locking it or switching apps may pause the camera.")}</p>
         </div>}
       </section>
     </dialog>

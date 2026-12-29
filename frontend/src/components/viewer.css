@@ -27,7 +27,7 @@ html:has(.watch), body:has(.watch) {
 .watch button { justify-content: center; min-width: 44px; min-height: 44px; border-radius: 50%; touch-action: manipulation }
 .watch button:hover { background: #246455 }
 .watch button:focus-visible { outline: 2px solid var(--honey) }
-.watch button[aria-pressed=true] { background: var(--honey); color: var(--ink) }
+.watch button[aria-pressed=true] { background: var(--honey); color: var(--on-honey) }
 .watch button:disabled { opacity: .45 }
 .watch .room { padding: 0 14px; min-height: 44px; min-width: 0; margin-right: auto; font-size: .875rem }
 .watch .room strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
@@ -121,5 +121,19 @@ html:has(.watch), body:has(.watch) {
 }
 
 .watch dialog h2,.watch .sheet-head h2 {font-family:Georgia,serif;color:#fff4d9}
-.watch .settings button[aria-pressed=true],.watch .activity-panel button[aria-pressed=true] {background:var(--honey);color:var(--ink)}
+.watch .settings button[aria-pressed=true],.watch .activity-panel button[aria-pressed=true] {background:var(--honey);color:var(--on-honey)}
 .watch .text-slate-400{color:#d2e5dc}
+.watch dialog .paw-theme { color:white; border-radius:14px }
+html[data-theme="light"] .watch dialog {
+  background:var(--paper);
+  color:var(--ink);
+  border-color:var(--line);
+}
+html[data-theme="light"] .watch dialog :is(h2,.settings,.activity-panel,.audio-option,.event,.day h3,.day h3 span,.totals strong,.text-white,.text-slate-400,.text-amber-200) { color:var(--ink) }
+html[data-theme="light"] .watch dialog :is(.sheet-head,.day,.event) { border-color:var(--line) }
+html[data-theme="light"] .watch dialog :is(.day,.totals div) { background:white }
+html[data-theme="light"] .watch dialog .totals svg { color:var(--pine) }
+html[data-theme="light"] .watch dialog button:not([aria-pressed=true]) { color:white; background:var(--pine); box-shadow:none }
+html[data-theme="light"] .watch dialog :is(button:focus-visible,input,meter) { outline-color:var(--pine); accent-color:var(--pine) }
+html[data-theme="light"] .watch dialog .text-teal-200 { color:var(--pine) }
+.watch dialog button[aria-pressed=true] { color:var(--on-honey); background:var(--honey) }

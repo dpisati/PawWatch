@@ -1,3 +1,6 @@
+import { t } from './i18n'
+import { restoreViewer, clearViewer } from './monitor'
+import Settings from './ui/Settings'
 import React, { useState } from 'react'
 import Install from './components/Install'
 import RoomAccess from './components/RoomAccess'
@@ -18,7 +21,7 @@ function App() {
 }
 
 function AppGate() {
-  const { user, loading } = useAuth()
+  const { user, loading, unavailable, refresh } = useAuth()
 
   if (loading) {
     return (
@@ -28,6 +31,10 @@ function AppGate() {
     )
   }
 
+  if (!user && unavailable) return <main className="welcome"><div className="text-center">
+    <p role="status">{t("Reconnecting to PawWatch…")}</p>
+    <button className="btn-primary mt-4" onClick={refresh}>{t("Retry")}</button>
+  </div></main>
   if (!user) return <Welcome />
 
   return <MainApp key={user.id} />
@@ -37,8 +44,9 @@ function MainApp() {
   const [notice, setNotice] = useState("")
   const { user, logout, refresh } = useAuth()
   const [lobbyPanel, setLobbyPanel] = useState('room') // 'room' | 'admin' | 'password'
-  const [view, setView] = useState('lobby') // 'lobby' | 'streamer' | 'viewer'
-  const [roomData, setRoomData] = useState({ roomId: '', passcode: '' })
+  const [restored] = useState(() => restoreViewer(user))
+  const [view, setView] = useState(restored ? 'viewer' : 'lobby') // 'lobby' | 'streamer' | 'viewer'
+  const [roomData, setRoomData] = useState(restored || { roomId: '', passcode: '' })
 
   const handleStartStreaming = (roomId, passcode, ticket) => {
     setRoomData({ roomId, passcode, ticket })
@@ -51,6 +59,7 @@ function MainApp() {
   }
 
   const handleExit = reason => {
+    clearViewer()
     setNotice(typeof reason === 'string' ? reason : '')
     refresh()
     setView('lobby')
@@ -64,39 +73,40 @@ function MainApp() {
   return (
     <div className="room-home flex-grow flex flex-col min-h-screen">
         <header className="flex items-center justify-between px-3 sm:px-6 py-3 border-b">
-          <button className="wordmark" aria-label="PawWatch home" onClick={() => setLobbyPanel('room')}>
+          <button className="wordmark" aria-label={t("PawWatch home")} onClick={() => setLobbyPanel('room')}>
             <img className="paw-symbol" src="/about/terrier-mark.svg" width="36" height="36" alt=""/> PawWatch
           </button>
           <div className="account-links">
+            <Settings/>
             {user.isAdmin && (
               <button
                 onClick={() => setLobbyPanel('admin')}
-                title="Admin panel"
+                title={t("Admin panel")}
                 className="p-2 rounded-lg hover:bg-slate-800/60 text-slate-400 hover:text-white transition-colors"
               >
-                <Users size={18} /><span>Admin panel</span>
+                <Users size={18} /><span>{t("Admin panel")}</span>
               </button>
             )}
             <button
               onClick={() => setLobbyPanel('password')}
-              title="Change password"
+              title={t("Change password")}
               className="p-2 rounded-lg hover:bg-slate-800/60 text-slate-400 hover:text-white transition-colors"
             >
-              <KeyRound size={18} /><span>Change password</span>
+              <KeyRound size={18} /><span>{t("Change password")}</span>
             </button>
             <button
               onClick={logout}
-              aria-label="Log out" title={`Log out (${user.email})`}
+              aria-label={t("Log out")} title={`Log out (${user.email})`}
               className="p-2 rounded-lg hover:bg-slate-800/60 text-slate-400 hover:text-white transition-colors"
             >
-              <LogOut size={18} /><span>Log out</span>
+              <LogOut size={18} /><span>{t("Log out")}</span>
             </button>
           </div>
         </header>
 
       {/* Main Content Area */}
       <main className="flex-grow flex items-center justify-center z-10 px-4 py-8">
-        {notice && <button className="access-notice" onClick={()=>setNotice('')}>{notice} ×</button>}
+        {notice && <button className="access-notice" onClick={()=>setNotice('')}>{t(notice)} ×</button>}
         {user.isAdmin && lobbyPanel === 'admin' && (
           <AdminPanel onWatch={room => {setRoomData(room); setView("viewer")}} onClose={() => setLobbyPanel('room')} />
         )}
@@ -115,7 +125,8 @@ function MainApp() {
       </main>
 
       <footer className="flex flex-wrap items-center justify-center gap-3 text-xs text-center">
-        <span>Saved rooms are linked to your account. Use Forget on shared devices.</span>
+        <span>{t("Saved rooms are linked to your account. Use Forget on shared devices.")}</span>
+        <a href="/about/" target="_blank" rel="noopener noreferrer">{t("About PawWatch ↗")}</a>
         <Install/>
       </footer>
     </div>

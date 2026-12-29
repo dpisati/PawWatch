@@ -1,6 +1,22 @@
 import { useEffect, useState } from 'react'
 import { useAuth } from './context/AuthContext'
 
+// Store only the identity of the active viewer in this tab. The server still
+// checks the user's existing, role-bound ticket on every rejoin.
+export function clearViewer() {
+  try { sessionStorage.removeItem('pawwatch.activeViewer') } catch {}
+}
+
+export function restoreViewer(user) {
+  try {
+    const active = JSON.parse(sessionStorage.getItem('pawwatch.activeViewer'))
+    if (!active || active.id !== user.id || !user.permissions?.watch) return null
+    const saved = JSON.parse(localStorage.getItem('pawwatch:' + user.id + ':viewer'))
+    if (saved?.name === active.name && saved.ticket) return { roomId:saved.name, ticket:saved.ticket }
+  } catch {}
+  return null
+}
+
 export function useLastRoom(camera = false) {
   const { user } = useAuth()
   const key = 'pawwatch:' + user.id + (camera ? ':camera' : ':viewer')
@@ -10,7 +26,10 @@ export function useLastRoom(camera = false) {
   return [saved, (name, ticket) => {
     try {
       if (!name) { localStorage.removeItem(key); setSaved(null) }
-      else if (ticket) localStorage.setItem(key, JSON.stringify({ name, ticket }))
+      else if (ticket) {
+        localStorage.setItem(key, JSON.stringify({ name, ticket }))
+        if (!camera) sessionStorage.setItem('pawwatch.activeViewer', JSON.stringify({ id:user.id, name }))
+      }
     } catch { /* Private browsing may disable storage. */ }
   }]
 }

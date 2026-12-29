@@ -1,8 +1,11 @@
+import { t } from '../i18n'
+import Settings from '../ui/Settings'
+import ConfirmAction from '../ui/ConfirmAction'
 import { useAuth } from '../context/AuthContext'
 import React, { useEffect, useRef, useState } from 'react'
 import { io } from 'socket.io-client'
 import { Headphones, Music, Mic, MicOff, Volume2, VolumeX, Maximize, Minimize, X, RefreshCw, History, Flashlight, Moon, Siren, Scan, MoreHorizontal, SlidersHorizontal, AudioLines, PictureInPicture2 } from 'lucide-react'
-import { applyRemote, receiveIce, rtcConfig, onResume, useLastRoom, useWakeLock } from '../monitor'
+import { clearViewer, applyRemote, receiveIce, rtcConfig, onResume, useLastRoom, useWakeLock } from '../monitor'
 import './viewer.css'
 
 import { useListening } from '../useListening'
@@ -11,8 +14,8 @@ import Detection from './Detection'
 import { newest, timeline } from '../activity'
 import ActivityPanel from './Activity'
 
-export function Tool({ label, icon: Icon, onClick, active, disabled }) {
-  return <button title={label} aria-label={label} aria-pressed={active} onClick={onClick} disabled={disabled}><Icon size={21}/></button>
+export function Tool({ label, icon: Icon, onClick, active, disabled, ...attrs }) {
+  return <button {...attrs} title={label} aria-label={label} aria-pressed={active} onClick={onClick} disabled={disabled}><Icon size={21}/></button>
 }
 
 export default function Viewer({ roomId, passcode, ticket, adminSession, onExit }) {
@@ -160,6 +163,7 @@ export default function Viewer({ roomId, passcode, ticket, adminSession, onExit 
     socket.on('room-error', ({ message, retry }) => {
       setStatus(message)
       if (retry) schedule(5000)
+      else if (!adminSession) clearViewer()
     })
     socket.on('room-joined', ({ streamerId, barkStats, ticket: saved, permissions }) => {
       joined = true
@@ -311,7 +315,6 @@ export default function Viewer({ roomId, passcode, ticket, adminSession, onExit 
   }
   function control(name) {
     if ((!live && !devices[name]) || !socketRef.current?.connected) return
-    if (name === 'emergency' && !devices.emergency && !window.confirm('Play a two-second siren? Check the camera volume first. Sudden sounds can startle pets.')) return
     socketRef.current.volatile.emit('toggle-' + (name === 'emergency' ? 'emergency-sound' : name), { on: !devices[name] })
   }
   async function expand() {
@@ -327,84 +330,88 @@ export default function Viewer({ roomId, passcode, ticket, adminSession, onExit 
       onClick={() => video.current.play().catch(() => setNotice('Try reconnecting.'))}
       onPlaying={() => setLive(true)} onPause={() => { if (!video.current?.srcObject) return; setLive(false); setStatus("Video paused · Tap to resume") }}/>
     <header>
-      <div className="room glass"><i className={live ? 'online' : ''}/><span>{adminSession ? 'Admin' : live ? 'Live' : 'Standby'}</span><strong>{roomId}</strong></div>
-      <Tool label="Leave room" icon={X} onClick={onExit}/>
+      <div className="room glass"><i className={live ? 'online' : ''}/><span>{adminSession ? 'Admin' : live ? t('Live') : t('Standby')}</span><strong>{roomId}</strong></div>
+      <Tool label={t("Leave room")} icon={X} onClick={onExit}/>
     </header>
     {!live && <div className="watch-state" onClick={() => video.current.play().catch(() => {})}>
-      <p role="status">{status}</p>
-      {access["reconnect"] && <button onClick={() => { setStatus('Connecting…'); retry(x => x + 1) }}><RefreshCw size={16}/> Retry</button>}
+      <p role="status">{t(status)}</p>
+      {access["reconnect"] && <button onClick={() => { setStatus('Connecting…'); retry(x => x + 1) }}><RefreshCw size={16}/> {t("Retry")}</button>}
     </div>}
     <div className="viewer-tools">
       {access.history && <button className={'glass activity ' + (barking || moving ? 'detected' : '')} onClick={() => open('Camera activity')}>
-        {barking ? <AudioLines size={16}/> : <History size={16}/>} {barking ? 'Barking now' : moving ? 'Motion now' : 'Camera activity · ' + logs.length}
+        {barking ? <AudioLines size={16}/> : <History size={16}/>} {barking ? t('Barking now') : moving ? t('Motion now') : t('Camera activity · ') + logs.length}
       </button>}
       {access.detection && <button className="glass activity" onClick={() => open('Detection settings')} disabled={!settings}>
-        <SlidersHorizontal size={16}/>Detection settings
+        <SlidersHorizontal size={16}/>{t("Detection settings")}
       </button>}
     </div>
-    {notice && <p className="toast glass" role="status">{notice}</p>}
+    {notice && <p className="toast glass" role="status">{t(notice)}</p>}
      {access.talk && <button className="talk glass" disabled={!live && !talking} aria-pressed={talking} onClick={speak}>
-      {talking ? <MicOff size={17}/> : <Mic size={17}/>} {talking ? 'Stop talking' : 'Talk · 30s'}
+      {talking ? <MicOff size={17}/> : <Mic size={17}/>} {talking ? t('Stop talking') : t('Talk · 30s')}
     </button>}
-    <div role="group" aria-label="Playback shortcuts" className="glass shortcuts">
-      {access.listen && access.background && <Tool label="Listen in background" icon={Headphones} active={background && listening}
+    <div role="group" aria-label={t("Playback shortcuts")} className="glass shortcuts">
+      {access.listen && access.background && <Tool label={t("Listen in background")} icon={Headphones} active={background && listening}
         disabled={!live && !background} onClick={()=>{
           const enabled = !(background && listening)
           setBackground(enabled)
           if (enabled) setListening(true)
           setNotice(enabled ? 'Background listening on · Device limits may apply' : 'Background listening off')
         }}/>}
-      {access.pip && document.pictureInPictureEnabled && <Tool icon={PictureInPicture2} label="Picture in picture" active={pip} disabled={!live && !pip}
+      {access.pip && document.pictureInPictureEnabled && <Tool icon={PictureInPicture2} label={t("Picture in picture")} active={pip} disabled={!live && !pip}
         onClick={async()=>{
           try {
             if (document.pictureInPictureElement === video.current) await document.exitPictureInPicture()
             else await video.current.requestPictureInPicture()
           } catch { setNotice('Picture in picture unavailable.') }
         }}/>}
-      {access.music && <Tool icon={Music} label={devices.music ? 'Stop calm music' : 'Loop calm music'} active={!!devices.music}
+      {access.music && <Tool icon={Music} label={devices.music ? t('Stop calm music') : t('Loop calm music')} active={!!devices.music}
         disabled={!live && !devices.music} onClick={()=>control('music')}/>}
-      {access['emergency-sound'] && <Tool icon={Siren} label={devices.emergency ? 'Stop siren' : 'Play siren · 2s'} active={!!devices.emergency}
-        disabled={!live && !devices.emergency} onClick={()=>control('emergency')}/>}
+      {access['emergency-sound'] && <ConfirmAction icon={Siren} bypass={!!devices.emergency} title={t("Play the siren?")} action={t("Play siren")}
+        message={t("The camera phone will play a loud sound for two seconds. Check its volume first. Sudden noises may startle your pets.")}>
+        <Tool icon={Siren} label={devices.emergency ? t('Stop siren') : t('Play siren · 2s')} active={!!devices.emergency}
+        disabled={!live && !devices.emergency} onClick={()=>control('emergency')}/>
+      </ConfirmAction>}
     </div>
-    <nav aria-label="Camera controls"   className="glass">
-      {access["listen"] && <Tool label={listening ? 'Mute' : 'Listen'} icon={listening ? Volume2 : VolumeX} disabled={!live} active={listening}
+    <nav aria-label={t("Camera controls")}   className="glass">
+      {access["listen"] && <Tool label={listening ? t('Mute') : t('Listen')} icon={listening ? Volume2 : VolumeX} disabled={!live} active={listening}
         onClick={() => { if (listening) setBackground(false); setListening(!listening) }}/>}
-      {access["night-vision"] && <Tool label="Night vision" icon={Moon} disabled={!live} active={!!devices['night-vision']} onClick={() => control('night-vision')}/>}
-      {access["torch"] && <Tool label="Flashlight" icon={Flashlight} disabled={!live} active={!!devices.torch} onClick={() => control('torch')}/>}
-      {access["fit"] && <Tool label={fill ? 'Fit video' : 'Fill screen'} icon={Scan} active={fill} onClick={() => setFill(!fill)}/>}
-      {access["fullscreen"] && <Tool label="Full screen" icon={full ? Minimize : Maximize} onClick={expand}/>}
-      <Tool label="More controls" icon={MoreHorizontal} onClick={() => open('Camera controls')}/>
+      {access["night-vision"] && <Tool label={t("Night vision")} icon={Moon} disabled={!live} active={!!devices['night-vision']} onClick={() => control('night-vision')}/>}
+      {access["torch"] && <Tool label={t("Flashlight")} icon={Flashlight} disabled={!live} active={!!devices.torch} onClick={() => control('torch')}/>}
+      {access["fit"] && <Tool label={fill ? t('Fit video') : t('Fill screen')} icon={Scan} active={fill} onClick={() => setFill(!fill)}/>}
+      {access["fullscreen"] && <Tool label={t("Full screen")} icon={full ? Minimize : Maximize} onClick={expand}/>}
+      <Tool label={t("More controls")} icon={MoreHorizontal} onClick={() => open('Camera controls')}/>
     </nav>
-    <dialog ref={dialog} aria-label={panel} onClick={e => { if (e.target === dialog.current) dialog.current.close() }}>
-      <div className="sheet-head"><h2 className="text-xl font-bold">{panel}</h2>
-          <Tool label="Close" icon={X} onClick={() => dialog.current.close()}/></div>
+    <dialog ref={dialog} aria-label={t(panel)} onClick={e => { if (e.target === dialog.current) dialog.current.close() }}>
+      <div className="sheet-head"><h2 className="text-xl font-bold">{t(panel)}</h2>
+          <Tool label={t("Close")} icon={X} onClick={() => dialog.current.close()}/></div>
       <section key={panel} className="sheet-body">
-        {notice && <p role="status">{notice}</p>}
+        {notice && <p role="status">{t(notice)}</p>}
         {panel === 'Camera activity' ? <>
-          {access.detection && <button disabled={!settings} onClick={()=>setPanel('Detection settings')}><SlidersHorizontal size={17}/> Detection settings</button>}
+          {access.detection && <button disabled={!settings} onClick={()=>setPanel('Detection settings')}><SlidersHorizontal size={17}/> {t("Detection settings")}</button>}
           {access.history && controls}
           <ActivityPanel moving={moving} logs={logs} barking={barking} since={since}
             onMark={access.away && live ? () => socketRef.current.volatile.emit('mark-away') : undefined}/>
         </> : panel === 'Detection settings' ? <>
-          {live && meter && <p className="mb-3">Camera detector · {meter.state}</p>}
+          {live && meter && <p className="mb-3">{t("Camera detector ·")} {t(meter.state)}</p>}
           <Detection volume={meter?.volume} score={meter?.score} values={settings} change={values => {
           setSettings(values)
           if (socketRef.current.connected) socketRef.current.emit('detection-settings', values)
         }}/></> : <>
-          {access.detection && <button disabled={!settings} onClick={()=>setPanel('Detection settings')}><SlidersHorizontal size={17}/> Detection settings</button>}
+          <Settings showLabel/>
+          {access.detection && <button disabled={!settings} onClick={()=>setPanel('Detection settings')}><SlidersHorizontal size={17}/> {t("Detection settings")}</button>}
           {access.listen && <div className="settings mb-4">
             {access.background && <>
-            <p className="text-xs">Mute stops all sound. Your phone may pause the stream or other apps when you switch away.</p>
-            {navigator.audioSession && <label className="audio-option">Try mixing with other apps
+            <p className="text-xs">{t("Mute stops all sound. Your phone may pause the stream or other apps when you switch away.")}</p>
+            {navigator.audioSession && <label className="audio-option">{t("Try mixing with other apps")}
               <input type="checkbox" checked={mix} onChange={e=>setMix(e.target.checked)}/>
             </label>}
             </>}
-            <label>Camera volume · {Math.round(volume * 100)}%
+            <label>{t("Camera volume ·")} {Math.round(volume * 100)}%
               <input type="range" min="0" max="1" step=".05" value={volume} onChange={e=>adjust(Number(e.target.value))}/>
             </label>
           </div>}
-          {access.reconnect && <button onClick={() => { dialog.current.close(); retry(n => n+1) }}><RefreshCw size={18}/> Reconnect</button>}
-          {jitter !== null && <p className="text-xs text-slate-400 mt-3">Video jitter · {jitter} ms</p>}
+          {access.reconnect && <button onClick={() => { dialog.current.close(); retry(n => n+1) }}><RefreshCw size={18}/> {t("Reconnect")}</button>}
+          {jitter !== null && <p className="text-xs text-slate-400 mt-3">{t("Video jitter ·")} {jitter} ms</p>}
         </>}
       </section>
     </dialog>

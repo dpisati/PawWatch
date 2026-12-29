@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import React, { useState } from 'react'
 import { KeyRound, AlertCircle, CheckCircle2, X } from 'lucide-react'
 
@@ -38,10 +39,10 @@ function ChangePassword({ onClose }) {
           <div className="flex items-center justify-between mb-6">
             <div className="flex items-center gap-2.5">
               <KeyRound className="w-5 h-5 text-brand-primary" />
-              <h2 className="text-xl font-extrabold tracking-tight text-inherit">Change Password</h2>
+              <h2 className="text-xl font-extrabold tracking-tight text-inherit">{t("Change Password")}</h2>
             </div>
             <button
-              aria-label="Back to rooms" onClick={onClose}
+              aria-label={t("Back to rooms")} onClick={onClose}
               className="p-2 rounded-lg hover:bg-slate-800/60 text-slate-400 hover:text-white transition-colors"
             >
               <X className="w-5 h-5" />
@@ -51,20 +52,20 @@ function ChangePassword({ onClose }) {
           {error && (
             <div className="flex items-center gap-2.5 p-3.5 mb-5 rounded-xl bg-brand-danger/10 border border-brand-danger/20 text-brand-danger text-sm font-medium">
               <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{error}</span>
+              <span>{t(error)}</span>
             </div>
           )}
 
           {success && (
             <div className="flex items-center gap-2.5 p-3.5 mb-5 rounded-xl bg-brand-success/10 border border-brand-success/20 text-brand-success text-sm font-medium">
               <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>Password updated.</span>
+              <span>{t("Password updated.")}</span>
             </div>
           )}
 
           <form onSubmit={handleSubmit} className="space-y-5">
             <div className="space-y-2">
-              <label htmlFor="current" className="text-xs font-bold tracking-wider text-slate-400 uppercase">Current Password</label>
+              <label htmlFor="current" className="text-xs font-bold tracking-wider text-slate-400 uppercase">{t("Current Password")}</label>
               <input
                 type="password" id="current"
                 value={currentPassword}
@@ -75,12 +76,12 @@ function ChangePassword({ onClose }) {
               />
             </div>
             <div className="space-y-2">
-              <label htmlFor="new" className="text-xs font-bold tracking-wider text-slate-400 uppercase">New Password</label>
+              <label htmlFor="new" className="text-xs font-bold tracking-wider text-slate-400 uppercase">{t("New Password")}</label>
               <input
                 type="password" id="new"
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="Min. 8 characters"
+                placeholder={t("Min. 8 characters")}
                 className="w-full glass-input"
                 autoComplete="new-password"
                 minLength={8}
@@ -88,7 +89,7 @@ function ChangePassword({ onClose }) {
               />
             </div>
             <button type="submit" disabled={submitting} className="w-full btn-primary">
-              {submitting ? 'Updating...' : 'Update Password'}
+              {submitting ? t('Updating...') : t('Update Password')}
             </button>
           </form>
         </div>
