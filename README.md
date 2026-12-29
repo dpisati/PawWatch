@@ -54,15 +54,54 @@ Run `node --test test.mjs` from the repository root to check event grouping and 
 
 ## 🔐 Accounts & Access
 
-Camera and viewer accounts use email and password. There is no public signup. Accounts are created and approved entirely by an admin from the in-app **Admin panel → People & access** panel.
+### First installation with Docker Compose
 
-**First-time setup:**
+For a new installation with an empty data folder, the normal sign-in page needs just two initial values. In the folder containing `docker-compose.yml`, copy `.env.example` to `.env` **only if you do not already have one**. Edit the file locally. Replace both examples before starting.
 
-1. Copy `.env.example` to `.env` and set `ADMIN_EMAIL` / `ADMIN_PASSWORD` in it. `.env` is gitignored and is loaded automatically by `docker-compose.yml` (`env_file: .env`) — don't put real credentials directly in `docker-compose.yml`. On boot, if no accounts exist yet, PawWatch creates that account as an approved admin.
-2. Log in with those credentials, then open **Admin panel → People & access** (top-right icon) to create accounts for anyone else who should have access. New accounts are active immediately — disable or delete a user from that same panel to revoke their access at any time.
-3. Optionally remove `ADMIN_EMAIL`/`ADMIN_PASSWORD` from `.env` after the first login (they're only read while no accounts exist) and change the admin password from the app instead.
+```dotenv
+ADMIN_EMAIL=you@example.org
+ADMIN_PASSWORD='replace-with-a-unique-long-password'
+```
 
-User accounts and the session-signing secret are stored in `backend/data/` — mount this as a volume (already set up in `docker-compose.yml`) so accounts survive container rebuilds.
+Single quotes in the Compose environment file keep special characters such as `$` literal. Do not type the surrounding quotes on the sign-in page. Never share your environment file or commit it to Git.
+
+**Already have a data folder?** The normal login checks the saved account. Changing these two variables, pulling a new image or restarting does **not** reset the email or password. Once signed in, use **Settings → Change password**. Admins can create or enable other accounts under **Manage access → People & access**. There is no public sign-up.
+
+### Which settings do I need?
+
+| Variables | When to set them |
+| --- | --- |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Create the first administrator only when no users exist. You can remove these values after setup. Keep the Compose `.env` file in place. |
+| `PAWWATCH_ADMIN_EMAIL`, `PAWWATCH_ADMIN_PASSWORD` | Optional dedicated administrator for the normal login. The dedicated email takes precedence over the first pair and restricts administration to that account. Keep the email configured. A new address requires a password of at least 12 characters on creation. An existing address must already be an active administrator and retains its password. |
+| `PAWWATCH_MASTER_USERNAME`, `PAWWATCH_MASTER_PASSWORD` | Optional, only for the separate `/master` room panel. Keep both set on every start if enabled. Use a unique password of at least 12 characters. These credentials do not sign you into the normal app. |
+| `PUBLIC_ORIGIN`, `TRUST_PROXY` | Behind a reverse proxy, set the exact browser origin, e.g. `https://pets.example.org` without a trailing slash. Include a non-default port. Restrict proxy trust to your actual proxy. See Deployment below. |
+| `JWT_SECRET` | Optional. A secret is generated and persisted when omitted. Changing the signing secret invalidates sessions. |
+| `SSL_KEY_PATH`, `SSL_CERT_PATH` | Only for HTTPS served directly by Node. Set both to mounted paths inside the container. |
+| `HOST`, `PORT` | Defaults are `0.0.0.0` and `3000`. Compose explicitly sets the container port to `3000`. To change the external port, edit the left side of the port mapping. |
+
+### Login troubleshooting
+
+- **Invalid email or password** — use the last password saved in the app. Confirm you opened the correct server and sign-in page. A room code is separate from the account password.
+- **Account not approved** — ask an active administrator to enable the account.
+- **Too many attempts** — wait one minute before retrying.
+- **Forbidden behind a proxy** — compare `PUBLIC_ORIGIN` to the address in the browser. An origin mismatch can reject requests before password verification.
+
+To check which account configuration the running container sees without displaying emails or secrets, run this from the Compose folder.
+
+```bash
+docker compose exec -T pet-monitor node <<'JS'
+const store = require('./lib/userStore')
+const dedicated = process.env.PAWWATCH_ADMIN_EMAIL?.trim()
+const email = dedicated || process.env.ADMIN_EMAIL?.trim()
+const account = email && store.findByEmail(email)
+console.log('Saved users:', store.listUsers().length)
+console.log('Mode:', dedicated ? 'dedicated' : 'initial')
+console.log('Configured email:', !email ? 'not set' :
+  !account ? 'no matching account' : account.active ? 'active account' : 'inactive account')
+JS
+```
+
+A missing initial email is normal if you removed the bootstrap values. If the user count is unexpectedly zero, check the volume mount before proceeding. Compose maps `./data` to `/app/backend/data`. Back it up before moving the installation. **Do not delete it to troubleshoot login.**
 
 ---
 
@@ -70,15 +109,18 @@ User accounts and the session-signing secret are stored in `backend/data/` — m
 
 ### Method 1: Using Docker Compose (Recommended)
 
-1. Build and run the single container:
-   ```bash
-   docker compose up --build -d
-   ```
-2. The application will be serving at `http://<your-server-ip>:3000`.
+After configuring the environment above, start the service. Run the same commands after editing the environment or updating the source. Recreating the service picks up configuration changes and briefly interrupts live rooms.
+
+```bash
+docker compose up -d --build --force-recreate pet-monitor
+docker compose ps
+```
+
+Open `http://localhost:3000` on the server for a local check. For a phone on the network, use HTTPS as explained below.
 
 ### Method 2: Manual Local Development
 
-If you want to run the code locally for testing or modifying files:
+For local Node development, export the variables above or use a private `backend/.env` when starting from the backend directory. Compose reads the project root `.env` instead.
 
 1. **Install backend dependencies and start signaling server:**
    ```bash
