@@ -430,3 +430,10 @@ html[data-theme="dark"] .room-home .admin .text-red-800 { color:#ffb69b }
 }
 .password-field > button:hover { background:var(--soft) }
 .password-field > button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px }
+
+html[data-theme="dark"] input.glass-input::selection {
+  background-color: #97efd3;
+  color: #092f28;
+  -webkit-text-fill-color: #092f28;
+  text-shadow: none;
+}

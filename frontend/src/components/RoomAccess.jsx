@@ -1,7 +1,8 @@
+import PasswordInput from '../ui/PasswordInput'
 import { t } from '../i18n'
 import { useAuth } from '../context/AuthContext'
 import React, { useState } from 'react'
-import { Video, Eye, KeyRound, ArrowRight, History, EyeOff, RefreshCw } from 'lucide-react'
+import { Video, Eye, KeyRound, ArrowRight, History, RefreshCw } from 'lucide-react'
 import { useLastRoom } from '../monitor'
 
 const newCode = () => String(100000 + crypto.getRandomValues(new Uint32Array(1))[0] % 900000)
@@ -19,7 +20,6 @@ export default function RoomAccess({ onStartStreaming, onStartWatching }) {
   const reuse = !manual && !!saved?.ticket && name === last
   const [pin, setPin] = useState('')
   const [code, setCode] = useState(newCode)
-  const [show, setShow] = useState(false)
   const pass = camera ? code : pin
   if (!access.host && !access.watch) return <p>{t("Room access is paused. Please contact your administrator.")}</p>
   function submit(event) {
@@ -44,7 +44,7 @@ export default function RoomAccess({ onStartStreaming, onStartWatching }) {
       {['Watch', 'Set up camera'].map((label, i) => {
         const Icon = i ? Video : Eye
         return <button disabled={i ? !access.host : !access.watch} key={label} aria-pressed={camera === !!i}
-          onClick={() => { setCamera(!!i); setName((i ? savedCamera : savedViewer)?.name || ''); setManual(false); setShow(false); setPin('') }}
+          onClick={() => { setCamera(!!i); setName((i ? savedCamera : savedViewer)?.name || ''); setManual(false); setPin('') }}
           className="flex-1 flex justify-center items-center gap-2 rounded-xl min-h-12 text-sm text-slate-400 aria-pressed:bg-slate-700 aria-pressed:text-white">
           <Icon size={18}/>{t(label)}
         </button>
@@ -67,16 +67,19 @@ export default function RoomAccess({ onStartStreaming, onStartWatching }) {
         {reuse ? <div className="glass-input mt-2 flex justify-between items-center text-sm">
             <span>{t("•••••• · Saved")}</span>
             <button type="button" className="text-cyan-300" onClick={() => setManual(true)}>{t("Change")}</button>
-          </div> : <div className="relative mt-2">
-          <KeyRound size={18} className="absolute left-4 top-4 text-slate-400"/>
-          <input id="code" required maxLength={256} autoComplete="off" type={camera || show ? 'text' : 'password'}
-            value={pass} onChange={e => (camera ? setCode : setPin)(e.target.value)} placeholder={t("Enter passcode")}
-            className="glass-input w-full px-12"/>
-          <button type="button" aria-label={camera ? t('Generate code') : show ? t('Hide code') : t('Show code')}
-            className="absolute inset-y-0 right-0 w-12 grid place-items-center text-slate-300"
-            onClick={() => camera ? setCode(newCode()) : setShow(!show)}>
-            {camera ? <RefreshCw size={18}/> : show ? <EyeOff size={18}/> : <Eye size={18}/>}
-          </button>
+          </div> : <div className="flex items-center gap-2 mt-2">
+          <div className="relative flex-1 min-w-0">
+            <PasswordInput key={camera ? 'host' : 'viewer'} code initiallyVisible={camera}
+              id="code" required maxLength={256} autoComplete="off"
+              value={pass} onChange={e => (camera ? setCode : setPin)(e.target.value)}
+              placeholder={t("Enter passcode")} className="glass-input w-full pl-12"/>
+            <KeyRound size={18} className="absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none"/>
+          </div>
+          {camera && <button type="button" aria-label={t('Generate code')} title={t('Generate code')}
+            className="w-11 h-11 grid place-items-center rounded-xl"
+            onClick={() => setCode(newCode())}>
+            <RefreshCw size={18}/>
+          </button>}
         </div>}
       </div>
       <button className="btn-accent w-full flex justify-center gap-2 items-center" disabled={!name.trim() || (!reuse && !pass.trim())}>
