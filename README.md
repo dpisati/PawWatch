@@ -2,6 +2,8 @@
 
 Use a spare phone as a pet camera. The host runs local audio classification and sends live video and audio over WebRTC. The Node server coordinates rooms and keeps event metadata. It does not record audio or video. The default configuration uses Google STUN servers for network discovery.
 
+> **Required behind a reverse proxy** — Set `PUBLIC_ORIGIN` in `.env` before starting PawWatch. Use the exact browser origin, such as `https://pets.example.org`. A mismatch blocks login before PawWatch checks your password. [First installation](#first-installation-with-docker-compose)
+
 ## Quick guide
 
 1. Sign in, choose **Set up camera**, give the room a name and start the camera. Allow camera and microphone access. Tap the key to view the room code.
@@ -64,12 +66,24 @@ Tap the **battery** on the camera phone to request 480 × 270 at 8 fps, cap the 
 
 ### First installation with Docker Compose
 
-For a new installation with an empty data folder, the normal sign-in page needs just two initial values. In the folder containing `docker-compose.yml`, copy `.env.example` to `.env` **only if you do not already have one**. Edit the file locally. Replace both examples before starting.
+In the folder containing `docker-compose.yml`, copy `.env.example` to `.env` **only if you do not already have one**. Edit the file locally.
+
+**Required behind a reverse proxy** — Set `PUBLIC_ORIGIN` to the address you use in the browser, including the scheme and any non-default port. Omit the path and trailing slash. For example, if you open `https://pets.example.org:8443/master`, use the following setting.
+
+```dotenv
+PUBLIC_ORIGIN=https://pets.example.org:8443
+```
+
+Replace the example with your own origin. For direct local access, leave `PUBLIC_ORIGIN` blank.
+
+**Master account for the app and room panel** — With an empty data folder, replace both example credentials before starting.
 
 ```dotenv
 ADMIN_EMAIL=you@example.org
 ADMIN_PASSWORD='replace-with-a-unique-long-password'
 ```
+
+Keep `ADMIN_EMAIL` configured. Remove only `ADMIN_PASSWORD` after the first sign-in. Use at least 12 characters and at most 72 bytes.
 
 Single quotes in the Compose environment file keep special characters such as `$` literal. Do not type the surrounding quotes on the sign-in page. Never share your environment file or commit it to Git.
 
@@ -79,9 +93,7 @@ Single quotes in the Compose environment file keep special characters such as `$
 
 | Variables | When to set them |
 | --- | --- |
-| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Create the first administrator only when no users exist. You can remove these values after setup. Keep the Compose `.env` file in place. |
-| `PAWWATCH_ADMIN_EMAIL`, `PAWWATCH_ADMIN_PASSWORD` | Optional dedicated administrator for the normal login. The dedicated email takes precedence over the first pair and restricts administration to that account. Keep the email configured. A new address requires a password of at least 12 characters on creation. An existing address must already be an active administrator and retains its password. |
-| `PAWWATCH_MASTER_EMAIL`, `PAWWATCH_MASTER_PASSWORD` | Optional, only for the separate `/master` room panel. Keep both set on every start if enabled. Use a unique password of at least 12 characters. These credentials do not sign you into the normal app. |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | One master account. The password creates the first account on empty storage. Keep the email set to identify the active administrator allowed to manage rooms. Other administrators do not gain master access. |
 | `PUBLIC_ORIGIN`, `TRUST_PROXY` | Behind a reverse proxy, set the exact browser origin, e.g. `https://pets.example.org` without a trailing slash. Include a non-default port. Restrict proxy trust to your actual proxy. See Deployment below. |
 | `JWT_SECRET` | Optional. A secret is generated and persisted when omitted. Changing the signing secret invalidates sessions. |
 | `SSL_KEY_PATH`, `SSL_CERT_PATH` | Only for HTTPS served directly by Node. Set both to mounted paths inside the container. |
@@ -89,15 +101,14 @@ Single quotes in the Compose environment file keep special characters such as `$
 
 ### Login troubleshooting
 
-Use **email and password** on both screens. The regular app at `/` uses saved accounts and a 30-day session. Signing out ends that browser session, including other tabs. Changing a password ends the other sessions for that account. The optional `/master` room panel has separate credentials and sessions lasting up to 30 minutes or until the server restarts. Sign out of each screen separately on shared devices.
+Sign in once at `/` and choose **Manage rooms** or open `/master`. The app session lasts up to 30 days. Room controls require a fresh sign-in after 30 minutes or a server restart. Signing out of either screen ends access to both in that browser.
 
-When upgrading, rename `PAWWATCH_MASTER_USERNAME` to `PAWWATCH_MASTER_EMAIL` and enter an email address. An existing email in the old key is accepted for migration only. A plain name will not enable the panel. Recreate the service after editing the file.
-
+**Upgrading a previous installation** — Set `ADMIN_EMAIL` to an existing active administrator. Remove `PAWWATCH_MASTER_EMAIL`, `PAWWATCH_MASTER_USERNAME` and `PAWWATCH_MASTER_PASSWORD` together to switch from the legacy room-only login. Keeping any nonempty legacy room setting preserves separate access or disables the panel if incomplete. A legacy room password never creates an app account. If you use the dedicated administrator restriction described below, that account takes precedence as master. Recreate the service after editing the environment.
 
 - **Invalid email or password** — use the last password saved in the app. Confirm you opened the correct server and sign-in page. A room code is separate from the account password.
 - **Account not approved** — ask an active administrator to enable the account.
 - **Too many attempts** — wait one minute before retrying.
-- **Forbidden behind a proxy** — compare `PUBLIC_ORIGIN` to the address in the browser. An origin mismatch can reject requests before password verification.
+- **Site address mismatch** — Compare `PUBLIC_ORIGIN` with the browser origin. After correcting `.env`, run `docker compose up -d --force-recreate pet-monitor` to reload the configuration. This briefly interrupts active connections.
 - **Session not saved** — allow cookies for this site and confirm the browser and API use the same origin.
 
 To check which account configuration the running container sees without displaying emails or secrets, run this from the Compose folder.
@@ -131,9 +142,9 @@ docker compose run --rm --no-deps pet-monitor node admin-account.js reset
 docker compose up -d --force-recreate pet-monitor
 ```
 
-This command only updates an existing active administrator. It cannot create or promote accounts. A change invalidates the account’s sessions and room tickets. Remove the bootstrap password from the environment after recovery and recreate the service. Keep the dedicated email if configured. The separate room panel is unaffected.
+This command only updates an existing active administrator. It cannot create or promote accounts. A change invalidates the account’s sessions and room tickets. Remove the bootstrap password from the environment after recovery and recreate the service. Keep the master email configured.
 
-A missing initial email is normal if you removed the bootstrap values. If the user count is unexpectedly zero, check the volume mount before proceeding. Compose maps `./data` to `/app/backend/data`. Back it up before moving the installation. **Do not delete it to troubleshoot login.**
+Without a configured administrator email the unified master panel is unavailable. If the user count is unexpectedly zero, check the volume mount before proceeding. Compose maps `./data` to `/app/backend/data`. Back it up before moving the installation. **Do not delete it to troubleshoot login.**
 
 ---
 
@@ -204,12 +215,7 @@ Serve the app and Socket.IO through the same origin. For a reverse proxy, set `P
 
 ### Master room panel
 
-Use **Master admin** on the sign-in page or open `/master` directly. This is a separate room management login. It cannot join a camera, access audio, read activity logs, retrieve codes or manage user accounts. Existing account administrators retain their separate supervised access described below.
-
-1. Set `PAWWATCH_MASTER_EMAIL` and `PAWWATCH_MASTER_PASSWORD` in the server environment. Use an email address and a unique password with at least 12 characters. Never put these values in the frontend or a `VITE_` variable. If either setting is missing or the password is too short, the master API is disabled. Master access does not bootstrap camera accounts.
-2. For Compose, put both entries in the project’s ignored `.env` and recreate the service with `docker compose up -d --build`. For manual startup, export both variables before starting Node or use an ignored `backend/.env` when starting from `backend/`. Restart after credential changes. Sessions end on restart.
-3. Use HTTPS or direct localhost for development. Behind a reverse proxy, preserve the external Host header, set the forwarded protocol correctly, overwrite incoming forwarded headers and configure `TRUST_PROXY` for only the trusted proxy addresses. If set, `PUBLIC_ORIGIN` must match the site origin exactly, with no trailing slash.
-4. Sign in to see room names, camera connection status, participant emails, join times and viewer counts. The list refreshes every five seconds. Sign out on shared devices. Master sessions expire after 30 minutes. Five failed logins from one IP within 15 minutes trigger a temporary rate limit.
+The master account can open **Manage rooms** from the app or sign in directly at `/master` with the same saved password. The panel shows room names, camera status, participants and join times. It refreshes every five seconds. Use HTTPS or direct localhost for development. The room controls expire after 30 minutes. On shared devices sign out when finished.
 
 **Lock room** blocks new viewers and viewer reconnects while keeping current connections. **Disconnect** removes one viewer. Lock first if you want to prevent rejoining. Unlock to accept viewers again. A lock lasts for the lifetime of the room, including the camera’s 90-second reconnect window.
 

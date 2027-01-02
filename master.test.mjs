@@ -34,8 +34,8 @@ test('master authentication, permissions and room lifecycle', { timeout:30000 },
     child = spawn(process.execPath, ['server.js'], { cwd:dir, stdio:['ignore','pipe','inherit'],
       env:{ NODE_PATH:resolve('backend/node_modules'), HOST:'127.0.0.1', PORT:'0',
         ADMIN_EMAIL:account.email, ADMIN_PASSWORD:account.password,
-        PAWWATCH_MASTER_EMAIL:' Master@Example.org ',
-        PAWWATCH_MASTER_PASSWORD:configured ? credentials.password : '' } })
+        PAWWATCH_MASTER_EMAIL:configured === 'single' ? '' : ' Master@Example.org ',
+        PAWWATCH_MASTER_PASSWORD:configured === true ? credentials.password : '' } })
     for await (const chunk of child.stdout) {
       const match = chunk.toString().match(/listening on port (\d+)/)
       if (match) { origin = 'http://127.0.0.1:' + match[1]; return }
@@ -171,5 +171,30 @@ test('master authentication, permissions and room lifecycle', { timeout:30000 },
     assert.equal(maintenance('check',account.email).status,0)
     await start(true)
     assert.equal((await api('auth/login',account)).status,200)
+  })
+
+  await t.test('one saved administrator login opens both screens and revokes both on logout', async () => {
+    await stop()
+    await start('single')
+    const signedIn = await api('auth/login', account)
+    assert.equal((await signedIn.json()).user.isMaster, true)
+    const headers = { cookie:getCookie(signedIn) }
+    const other = {email:'other@example.org', password:randomUUID(), isAdmin:true}
+    assert.equal((await api('admin/users', other, headers)).status, 201)
+    const otherLogin = await api('auth/login', other)
+    assert.equal((await otherLogin.json()).user.isMaster, false)
+    assert.equal((await api('master/rooms', undefined, {cookie:getCookie(otherLogin)})).status, 401)
+    assert.equal((await api('master/login', other)).status, 401)
+    const rooms = await api('master/rooms', undefined, headers)
+    assert.equal(rooms.status, 200)
+    assert.equal((await api('master/logout', {}, headers)).status, 403)
+    headers['X-CSRF-Token'] = (await rooms.json()).csrf
+    assert.equal((await api('master/logout', {}, headers)).status, 200)
+    assert.equal((await api('auth/me', undefined, headers)).status, 401)
+    assert.equal((await api('master/rooms', undefined, headers)).status, 401)
+    const direct = { cookie:getCookie(await api('master/login', account)) }
+    assert.equal((await api('auth/me', undefined, direct)).status, 200)
+    await api('auth/logout', {}, direct)
+    assert.equal((await api('master/rooms', undefined, direct)).status, 401)
   })
 })

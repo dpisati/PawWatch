@@ -8,19 +8,25 @@ const token = () => randomBytes(32).toString('hex')
 const lifetime = 30 * 60 * 1000
 const cookie = 'pawwatch_master'
 
-// Separate from account login. A master session cannot authenticate a socket.
-function masterPanel({ rooms, peerInfo, disconnect, close }) {
+// Unified sessions are bound to a verified account session. Legacy cookies stay room-only.
+function masterPanel({ rooms, peerInfo, disconnect, close, unified, sessionKey, login, logout }) {
   const router = express.Router()
   // Accept the previous key only when it already contains an email.
   const email = normalizeEmail(process.env.PAWWATCH_MASTER_EMAIL || process.env.PAWWATCH_MASTER_USERNAME)
   const password = process.env.PAWWATCH_MASTER_PASSWORD
-  if (!isEmail(email) || !password || password.trim().length < 12) {
+  if (!unified && (!isEmail(email) || !password || password.trim().length < 12)) {
     router.use((req, res) => res.status(503).json({ error:'Master access is not configured.' }))
     return router
   }
 
   const credentials = digest(JSON.stringify([email, password]))
   const sessions = new Map()
+  router.startSession = id => {
+    const session = { csrf:token(), expires:Date.now() + lifetime }
+    sessions.set(id, session)
+    return session
+  }
+  const key = req => unified ? sessionKey(req) : req.cookies[cookie]
   const expire = () => {
     for (const [id, session] of sessions) if (session.expires <= Date.now()) sessions.delete(id)
   }
@@ -46,6 +52,7 @@ function masterPanel({ rooms, peerInfo, disconnect, close }) {
     standardHeaders:true, legacyHeaders:false,
     message:{ error:'Too many attempts. Try again in 15 minutes.' }
   }), (req, res) => {
+    if (unified) return login(req, res)
     const { email, password } = req.body || {}
     if (!isEmail(email) || typeof password !== 'string' ||
         !timingSafeEqual(credentials, digest(JSON.stringify([normalizeEmail(email), password])))) {
@@ -53,14 +60,13 @@ function masterPanel({ rooms, peerInfo, disconnect, close }) {
     }
     sessions.delete(req.cookies[cookie])
     const id = token()
-    const session = { csrf:token(), expires:Date.now() + lifetime }
-    sessions.set(id, session)
+    const session = router.startSession(id)
     res.cookie(cookie, id, { ...options(req), maxAge:lifetime })
     res.json(session)
   })
 
   router.use((req, res, next) => {
-    const session = sessions.get(req.cookies[cookie])
+    const session = sessions.get(key(req))
     if (!session || session.expires <= Date.now()) {
       return res.status(401).json({ error:'Sign in to manage rooms.' })
     }
@@ -72,7 +78,8 @@ function masterPanel({ rooms, peerInfo, disconnect, close }) {
   })
 
   router.post('/logout', (req, res) => {
-    sessions.delete(req.cookies[cookie])
+    sessions.delete(key(req))
+    if (unified) return logout(req, res)
     res.clearCookie(cookie, options(req))
     res.json({ ok:true })
   })

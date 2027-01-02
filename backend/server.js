@@ -28,6 +28,11 @@ const { normalizeEmail, isEmail } = require('./lib/email')
 const { createHash, randomUUID } = require('node:crypto')
 const { features, permissions, validPatch } = require('./lib/permissions')
 const adminEmail = normalizeEmail(process.env.PAWWATCH_ADMIN_EMAIL)
+// Existing room-only deployments stay isolated until their operator migrates.
+const legacyPanel = !!(process.env.PAWWATCH_MASTER_EMAIL?.trim() || process.env.PAWWATCH_MASTER_USERNAME?.trim() || process.env.PAWWATCH_MASTER_PASSWORD)
+const masterEmail = legacyPanel ? '' : adminEmail || normalizeEmail(process.env.ADMIN_EMAIL)
+let masterId
+const isMaster = user => !!(masterId && masterId === user?.id && user.active && user.isAdmin && user.email === masterEmail)
 const manager = u => !!(u.isAdmin && (!adminEmail || u.email === adminEmail))
 const rights = u => permissions({ ...u, isAdmin: manager(u) })
 const stoppedHosts = new Set()
@@ -62,7 +67,7 @@ app.use(['/api/auth/login', '/api/auth/change-password'], rateLimit({
 app.use(cookieParser());
 
 function toPublicUser(u) {
-  return { id: u.id, email: u.email, isAdmin: manager(u), active: u.active,
+  return { id: u.id, email: u.email, isAdmin: manager(u), isMaster: isMaster(u), active: u.active,
     permissions: rights(u), createdAt: u.createdAt }
 }
 
@@ -103,14 +108,15 @@ function requireAdmin(req, res, next) {
 
 // --- Auth routes ---
 
-app.post('/api/auth/login', async (req, res) => {
+app.post('/api/auth/login', (req, res) => login(req, res))
+async function login(req, res, panel = false) {
   const { email, password } = req.body || {};
   if (typeof email !== 'string' || !email.trim() || typeof password !== 'string' || !password) {
     return res.status(400).json({ error: 'Email and password are required.' });
   }
 
   const user = userStore.findByEmail(email);
-  if (!user) return res.status(401).json({ error: 'Invalid email or password.' });
+  if (!user || (panel && !isMaster(user))) return res.status(401).json({ error: 'Invalid email or password.' });
 
   const valid = await verifyPassword(password, user.passwordHash);
   if (!valid) return res.status(401).json({ error: 'Invalid email or password.' });
@@ -120,7 +126,7 @@ app.post('/api/auth/login', async (req, res) => {
   }
 
   const current = userStore.findById(user.id)
-  if (!current?.active || current.passwordHash !== user.passwordHash) {
+  if (!current?.active || (panel && !isMaster(current)) || current.passwordHash !== user.passwordHash) {
     return res.status(401).json({ error:'Invalid email or password.' })
   }
   const token = signToken(current);
@@ -130,10 +136,12 @@ app.post('/api/auth/login', async (req, res) => {
     sameSite: 'lax',
     maxAge: TOKEN_TTL_MS,
   });
-  res.json({ user: toPublicUser(current) });
-});
+  const session = isMaster(current) && roomsPanel.startSession(sessionId(token))
+  res.json(panel ? session : { user: toPublicUser(current) })
+}
 
-app.post('/api/auth/logout', (req, res) => {
+app.post('/api/auth/logout', logout)
+function logout(req, res) {
   if (req.user) {
     const signedOut = Object.fromEntries(Object.entries(req.user.signedOut || {})
       .filter(([, expiry]) => expiry * 1000 > Date.now()))
@@ -145,7 +153,7 @@ app.post('/api/auth/logout', (req, res) => {
   }
   res.clearCookie(COOKIE_NAME);
   res.json({ ok: true });
-});
+}
 
 app.get('/api/auth/me', requireAuth, (req, res) => {
   res.json({ user: toPublicUser(req.user) });
@@ -184,6 +192,7 @@ app.post('/api/admin/users', requireAuth, requireAdmin, async (req, res) => {
     return res.status(400).json({ error: 'Email and password are required.' });
   }
   if (!isEmail(email)) return res.status(400).json({ error:'Enter a valid email.' })
+  if (normalizeEmail(email) === masterEmail) return res.status(400).json({ error:'Admin access is configured on the server.' })
   if (adminEmail && isAdmin) return res.status(400).json({ error: 'Admin access is configured on the server.' })
   if (password.length < 8) {
     return res.status(400).json({ error: 'Password must be at least 8 characters.' });
@@ -203,10 +212,10 @@ app.patch('/api/admin/users/:id', requireAuth, requireAdmin, (req, res) => {
   if (!target) return res.status(404).json({ error: 'User not found.' });
 
   const patch = {};
-  if (target.email === adminEmail && (req.body?.active === false || req.body?.isAdmin === false)) {
+  if ((target.email === adminEmail || isMaster(target)) && (req.body?.active === false || req.body?.isAdmin === false)) {
     return res.status(400).json({ error: 'The configured administrator must stay active.' })
   }
-  if (adminEmail && req.body?.isAdmin === true) return res.status(400).json({ error: 'Admin access is configured on the server.' })
+  if ((adminEmail || target.email === masterEmail) && req.body?.isAdmin === true) return res.status(400).json({ error: 'Admin access is configured on the server.' })
   if (req.body?.permissions !== undefined) {
     if (manager(target) || !validPatch(req.body.permissions)) {
       return res.status(400).json({ error: 'Choose valid permissions for a regular user.' })
@@ -250,7 +259,7 @@ app.delete('/api/admin/users/:id', requireAuth, requireAdmin, (req, res) => {
   }
 
   const target = userStore.findById(req.params.id);
-  if (target && target.email === adminEmail) return res.status(400).json({ error: 'Configured administrator cannot be removed.' })
+  if (target && (target.email === adminEmail || isMaster(target))) return res.status(400).json({ error: 'Configured administrator cannot be removed.' })
   if (target && target.isAdmin) {
     const otherActiveAdmins = userStore
       .listUsers()
@@ -378,14 +387,19 @@ function stopRoom(room, message) {
   endSession(io.sockets.sockets.get(room.streamer), message)
 }
 
-app.use('/api/master', require('./lib/master').masterPanel({
+const roomsPanel = require('./lib/master').masterPanel({
+  unified: !!masterEmail,
+  sessionKey: req => isMaster(req.user) ? sessionId(req.cookies[COOKIE_NAME]) : null,
+  login: (req, res) => login(req, res, true),
+  logout,
   rooms, peerInfo,
   disconnect: id => endSession(io.sockets.sockets.get(id), 'A master administrator disconnected you.'),
   close(room) {
     retired.add(room.name, room.passcode)
     stopRoom(room, 'Room closed. Choose a new passcode or use Change to replace saved access.')
   }
-}))
+})
+app.use('/api/master', roomsPanel)
 
 app.get('/api/admin/sessions', requireAuth, requireAdmin, (req, res) => {
   const sessions = Array.from(rooms.values(), room => ({
@@ -703,6 +717,7 @@ async function bootstrapAdmin() {
   }
 
   if (!isEmail(ADMIN_EMAIL)) throw Error('Set ADMIN_EMAIL to a valid email address.')
+  if (ADMIN_PASSWORD.trim().length < 12 || Buffer.byteLength(ADMIN_PASSWORD) > 72) throw Error('Use at least 12 characters and at most 72 bytes for ADMIN_PASSWORD.')
   const passwordHash = await hashPassword(ADMIN_PASSWORD);
   userStore.createUser({ email: ADMIN_EMAIL, passwordHash, isAdmin: true, active: true });
   console.log('Bootstrapped initial admin account.');
@@ -711,6 +726,11 @@ async function bootstrapAdmin() {
 const PORT = process.env.PORT || 3000;
 
 bootstrapAdmin().then(() => {
+  if (masterEmail) {
+    const owner = userStore.findByEmail(masterEmail)
+    if (owner?.active && owner.isAdmin) masterId = owner.id
+    else console.warn('Master panel unavailable. Configure an existing active administrator email.')
+  }
   server.listen(PORT, process.env.HOST || '0.0.0.0', () => {
     console.log(`PawWatch listening on port ${server.address().port}`)
   });

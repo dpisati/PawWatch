@@ -135,7 +135,6 @@ export default function Master() {
           <button className="underline" onClick={()=>window.location.reload()}>{t("Check again")}</button> : !session ?
           <form className="space-y-4 mt-3" onSubmit={login}>
             <h1 className="text-2xl font-bold">{t("Manage rooms")}</h1>
-            <p className="text-sm">{t("Use the separate room panel email and password.")}</p>
             <label className="block">{t("Email")}<input className="glass-input w-full mt-1" type="email" name="email" autoComplete="email" required/></label>
             <div><label htmlFor="master-password" className="block mb-1">{t("Password")}</label><PasswordInput id="master-password" className="glass-input w-full" name="password" autoComplete="current-password" required/></div>
             <button type="submit" disabled={pending} className="btn-accent w-full">{t("Sign in")}</button>

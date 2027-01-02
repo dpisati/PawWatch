@@ -10,7 +10,7 @@ import Welcome from './components/Welcome'
 import AdminPanel from './components/AdminPanel'
 import ChangePassword from './components/ChangePassword'
 import { AuthProvider, useAuth } from './context/AuthContext'
-import { LogOut, Users, Loader2 } from 'lucide-react'
+import { LogOut, Users, Loader2, ShieldCheck } from 'lucide-react'
 
 function App() {
   return (
@@ -79,6 +79,11 @@ function MainApp() {
           </button>
           <div className="account-links">
             <Settings showLabel onPassword={() => setLobbyPanel('password')}/>
+            {user.isMaster && (
+              <button onClick={() => window.location.assign('/master')} aria-label={t("Manage rooms")} title={t("Manage rooms")}>
+                <ShieldCheck size={18} /><span>{t("Manage rooms")}</span>
+              </button>
+            )}
             {user.isAdmin && (
               <button
                 onClick={() => setLobbyPanel('admin')}
