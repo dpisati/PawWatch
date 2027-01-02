@@ -23,7 +23,9 @@ function readUsers() {
 
 function writeUsers(users) {
   ensureDataDir();
-  fs.writeFileSync(USERS_FILE, JSON.stringify(users, null, 2));
+  fs.writeFileSync(USERS_FILE, JSON.stringify(users, null, 2), { mode: 0o600 });
+  // The mode above only applies to new files.
+  try { fs.chmodSync(USERS_FILE, 0o600) } catch {}
 }
 
 function listUsers() {

@@ -108,6 +108,11 @@ function requireAdmin(req, res, next) {
 
 // --- Auth routes ---
 
+// Checked when no account matches, so response time does not reveal which emails exist.
+const absentHash = hashPassword(randomUUID())
+// bcrypt ignores everything after 72 bytes.
+const tooLong = password => Buffer.byteLength(password) > 72
+
 app.post('/api/auth/login', (req, res) => login(req, res))
 async function login(req, res, panel = false) {
   const { email, password } = req.body || {};
@@ -116,7 +121,10 @@ async function login(req, res, panel = false) {
   }
 
   const user = userStore.findByEmail(email);
-  if (!user || (panel && !isMaster(user))) return res.status(401).json({ error: 'Invalid email or password.' });
+  if (!user || (panel && !isMaster(user))) {
+    await verifyPassword(password, await absentHash)
+    return res.status(401).json({ error: 'Invalid email or password.' });
+  }
 
   const valid = await verifyPassword(password, user.passwordHash);
   if (!valid) return res.status(401).json({ error: 'Invalid email or password.' });
@@ -167,6 +175,7 @@ app.post('/api/auth/change-password', requireAuth, async (req, res) => {
   if (newPassword.length < 8) {
     return res.status(400).json({ error: 'New password must be at least 8 characters.' });
   }
+  if (tooLong(newPassword)) return res.status(400).json({ error: 'Use at most 72 bytes for the new password.' })
 
   const valid = await verifyPassword(currentPassword, req.user.passwordHash);
   if (!valid) return res.status(401).json({ error: 'Current password is incorrect.' });
@@ -197,6 +206,7 @@ app.post('/api/admin/users', requireAuth, requireAdmin, async (req, res) => {
   if (password.length < 8) {
     return res.status(400).json({ error: 'Password must be at least 8 characters.' });
   }
+  if (tooLong(password)) return res.status(400).json({ error: 'Use at most 72 bytes for the password.' })
 
   try {
     const passwordHash = await hashPassword(password);
@@ -546,7 +556,7 @@ io.on('connection', socket => {
     return true
   }))
 
-  socket.on('zoom-range', data => {
+  socket.on('zoom-range', (data = {}) => {
     if (!camera()) return
     const {min,max,step,value} = data
     room.zoom = [min,max,step,value].every(Number.isFinite) && min > 0 && max > min &&

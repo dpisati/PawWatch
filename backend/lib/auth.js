@@ -17,11 +17,13 @@ function getJwtSecret() {
   if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
 
   if (fs.existsSync(SECRET_FILE)) {
+    // Files from earlier versions were readable by every user on the host.
+    try { fs.chmodSync(SECRET_FILE, 0o600) } catch {}
     return fs.readFileSync(SECRET_FILE, 'utf-8').trim();
   }
 
   const secret = crypto.randomBytes(48).toString('hex');
-  fs.writeFileSync(SECRET_FILE, secret);
+  fs.writeFileSync(SECRET_FILE, secret, { mode: 0o600 });
   return secret;
 }
 

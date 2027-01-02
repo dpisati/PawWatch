@@ -221,7 +221,7 @@ The master account can open **Manage rooms** from the app or sign in directly at
 
 **Close room** asks for confirmation, retires the room name and passcode combination, removes the room and disconnects all connected participants. An offline device may not receive the notice. The server refuses the retired code and saved tickets on reconnect. Choose **Change** or **Forget** and start with a new code to reuse the name. This creates a separate history. Historical metadata stays on disk. Keep the same signing secret and persist `backend/data/`, including the keyed markers under `retired/`, to preserve revocations. Run a single server instance. The existing account-admin **Stop session** is temporary and does not retire codes.
 
-With backend and frontend dependencies installed, run `node --test test.mjs master.test.mjs` from the root. The integration test uses disposable server data and loopback ports.
+With backend and frontend dependencies installed, run `node --test test.mjs master.test.mjs security.test.mjs` from the root. The integration test uses disposable server data and loopback ports.
 
 ### Dedicated administrator
 
